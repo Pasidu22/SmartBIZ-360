@@ -1,0 +1,258 @@
+const { app, BrowserWindow, ipcMain, dialog } = require('electron')
+const path = require('path')
+const db = require('./db')
+const os = require('os')
+const crypto = require('crypto')
+const fs = require('fs').promises
+
+function createWindow() {
+    const win = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            preload: path.join(__dirname, 'preload.js')
+        }
+    })
+
+    const isDev = !app.isPackaged;
+
+    if (isDev) {
+        win.loadURL('http://localhost:5173');
+        win.webContents.openDevTools();
+    } else {
+        win.loadFile(path.join(__dirname, '../dist/index.html'));
+    }
+
+    win.maximize(); // Auto-maximize to fit screen
+}
+
+app.whenReady().then(async () => {
+    await db.initDB();
+
+    // IPC Handlers
+    ipcMain.handle('get-products', () => db.getProducts());
+    ipcMain.handle('add-product', (event, product) => db.addProduct(product));
+    ipcMain.handle('update-product', (event, product) => db.updateProduct(product));
+    ipcMain.handle('delete-product', (event, id) => db.deleteProduct(id));
+    ipcMain.handle('add-sale', (event, sale) => db.addSale(sale));
+    ipcMain.handle('get-sales', () => db.getSales());
+
+    // Silent Printing
+    ipcMain.handle('print-silent', async (event) => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win) {
+            try {
+                // Print silently to default printer
+                // Note: 'silent: true' prints to default printer without dialog
+                await win.webContents.print({ silent: true, printBackground: true });
+                return { success: true };
+            } catch (error) {
+                console.error('Print failed:', error);
+                return { success: false, error: error.message };
+            }
+        }
+    });
+
+    // Auth Handlers
+    ipcMain.handle('get-user', () => db.getUser());
+    ipcMain.handle('check-users-exist', () => db.checkUsersExist()); // New Handler
+    ipcMain.handle('register-user', (event, user) => db.registerUser(user));
+    ipcMain.handle('login-user', (event, { email, password }) => db.loginUser(email, password));
+    ipcMain.handle('logout-user', () => db.logoutUser());
+    ipcMain.handle('void-sale', (event, saleId, autoRestore, type, reason) => db.voidSale(saleId, autoRestore, type, reason));
+
+    // Security: Clear session on quit just in case
+    app.on('will-quit', () => {
+        db.logoutUser();
+    });
+
+    // Backup & Restore Handlers
+    const fs = require('fs').promises;
+
+    ipcMain.handle('backup-data', async () => {
+        try {
+            const { filePath } = await dialog.showSaveDialog({
+                title: 'Backup Database',
+                defaultPath: `smartbiz_backup_${new Date().toISOString().split('T')[0]}.sqlite`,
+                filters: [{ name: 'SQLite Database', extensions: ['sqlite'] }]
+            });
+
+            if (filePath) {
+                const dbPath = path.join(app.getPath('userData'), 'db.sqlite');
+                await fs.copyFile(dbPath, filePath);
+                return { success: true, path: filePath };
+            }
+            return { cancelled: true };
+        } catch (error) {
+            console.error('Backup failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('restore-data', async () => {
+        try {
+            const { filePaths } = await dialog.showOpenDialog({
+                title: 'Select Backup File',
+                filters: [{ name: 'SQLite Database', extensions: ['sqlite'] }],
+                properties: ['openFile']
+            });
+
+            if (filePaths && filePaths.length > 0) {
+                const sourcePath = filePaths[0];
+                const dbPath = path.join(app.getPath('userData'), 'db.sqlite');
+
+                // Simple validation: check if file exists and is not empty
+                const stats = await fs.stat(sourcePath);
+                if (stats.size === 0) throw new Error("Invalid backup file (empty)");
+
+                // Overwrite current DB
+                await fs.copyFile(sourcePath, dbPath);
+
+                // Relaunch app to reload DB connection
+                app.relaunch();
+                app.exit(0);
+                return { success: true };
+            }
+            return { cancelled: true };
+        } catch (error) {
+            console.error('Restore failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    // --- Offline Licensing System ---
+    const SECRET_KEY = "smartbiz-360-offline-secure-key-2024"; // Hardcoded secret
+
+    const getSystemID = () => {
+        const data = [
+            os.hostname(),
+            os.platform(),
+            os.arch(),
+            os.cpus()[0].model,
+            os.userInfo().username
+        ].join('|');
+        // Create a short 16-char hash
+        const hash = crypto.createHash('sha256').update(data).digest('hex').substring(0, 16).toUpperCase();
+        // Format as XXXX-XXXX-XXXX-XXXX
+        return hash.match(/.{1,4}/g).join('-');
+    };
+
+    ipcMain.handle('get-system-id', () => {
+        const systemId = getSystemID();
+        // DEV ONLY: Log the expected key so the user can test activation
+        const expectedKeyRaw = crypto.createHmac('sha256', SECRET_KEY).update(systemId).digest('hex').substring(0, 16).toUpperCase();
+        const expectedKey = expectedKeyRaw.match(/.{1,4}/g).join('-');
+        console.log('---------------------------------------------------');
+        console.log('🔑 SYSTEM ID:', systemId);
+        console.log('🔓 EXPECTED LICENSE KEY:', expectedKey);
+        console.log('---------------------------------------------------');
+        return { systemId };
+    });
+
+    ipcMain.handle('activate-license', async (event, inputKey) => {
+        const systemId = getSystemID();
+        // Expected Key = HMAC(SystemID, Secret)
+        const expectedKeyRaw = crypto.createHmac('sha256', SECRET_KEY).update(systemId).digest('hex').substring(0, 16).toUpperCase();
+        const expectedKey = expectedKeyRaw.match(/.{1,4}/g).join('-');
+
+        if (inputKey === expectedKey) {
+            // Save license (clears any trial status)
+            const licensePath = path.join(app.getPath('userData'), 'license.json');
+            await fs.writeFile(licensePath, JSON.stringify({ authorized: true, systemId, key: inputKey }));
+            return { success: true };
+        } else {
+            return { success: false, error: 'Invalid License Key' };
+        }
+    });
+
+    ipcMain.handle('start-trial', async () => {
+        try {
+            const licensePath = path.join(app.getPath('userData'), 'license.json');
+            const systemId = getSystemID();
+
+            // Re-read existing to avoid overwriting a real license
+            try {
+                const data = JSON.parse(await fs.readFile(licensePath, 'utf8'));
+                if (data.authorized) return { success: false, error: 'Already authorized' };
+            } catch (e) { }
+
+            const trialData = {
+                trialStarted: true,
+                startDate: new Date().toISOString(),
+                systemId
+            };
+
+            await fs.writeFile(licensePath, JSON.stringify(trialData));
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    });
+
+    ipcMain.handle('check-license', async () => {
+        try {
+            const licensePath = path.join(app.getPath('userData'), 'license.json');
+            const data = JSON.parse(await fs.readFile(licensePath, 'utf8'));
+            const currentSystemId = getSystemID();
+
+            if (data.systemId !== currentSystemId) return { authorized: false };
+
+            // 0. Check for Tampering
+            if (data.tampered) {
+                return { authorized: false, isTrial: true, tampered: true };
+            }
+
+            // 1. Check Permanent License
+            if (data.authorized && data.key) {
+                return { authorized: true, isTrial: false };
+            }
+
+            // 2. Check Trial License
+            if (data.trialStarted && data.startDate) {
+                const now = new Date();
+                const lastChecked = data.lastChecked ? new Date(data.lastChecked) : new Date(data.startDate);
+
+                // Detection: Clock moved backward
+                if (now < lastChecked) {
+                    data.tampered = true;
+                    await fs.writeFile(licensePath, JSON.stringify(data));
+                    return { authorized: false, isTrial: true, tampered: true };
+                }
+
+                // Update lastChecked to current time (it only moves forward)
+                data.lastChecked = now.toISOString();
+                await fs.writeFile(licensePath, JSON.stringify(data));
+
+                const startDate = new Date(data.startDate);
+                const expiryDate = new Date(startDate.getTime() + (14 * 24 * 60 * 60 * 1000));
+                const remainingMs = expiryDate - now;
+                const daysLeft = Math.floor(remainingMs / (1000 * 60 * 60 * 24));
+
+                if (remainingMs > 0) {
+                    return { authorized: true, isTrial: true, daysLeft, remainingMs };
+                } else {
+                    return { authorized: false, isTrial: true, expired: true };
+                }
+            }
+        } catch (e) {
+            // No license found or invalid
+        }
+        return { authorized: false };
+    });
+
+    createWindow()
+
+    app.on('activate', () => {
+        if (BrowserWindow.getAllWindows().length === 0) {
+            createWindow()
+        }
+    })
+})
+
+app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+        app.quit()
+    }
+})
