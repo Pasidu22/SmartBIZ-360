@@ -20,6 +20,7 @@ const POS = () => {
     const [billDiscountPercentage, setBillDiscountPercentage] = useState(0);
     const [applyTax, setApplyTax] = useState(false);
     const [showReceiptModal, setShowReceiptModal] = useState(false);
+    const [quantityModal, setQuantityModal] = useState({ open: false, itemId: null, quantity: '', unit: 'units' });
     const searchInputRef = useRef(null);
 
     useEffect(() => {
@@ -103,18 +104,39 @@ const POS = () => {
             return prevCart.map(item => {
                 if (item.id === productId) {
                     const product = products.find(p => p.id === productId);
-                    const newQuantity = Math.max(1, item.quantity + change);
+                    const isWeightBased = ['kg', 'l'].includes(item.unit);
+                    const currentQty = parseFloat(item.quantity) || 0;
+                    const newQuantity = isWeightBased
+                        ? Math.max(0.001, currentQty + change)
+                        : Math.max(1, Math.floor(currentQty + change));
 
                     // Only check stock if tracking is enabled
                     if (product.trackStock !== false && newQuantity > product.stock) {
                         alert(t('stockError') || 'Not enough stock!');
                         return item;
                     }
-                    return { ...item, quantity: newQuantity };
+                    return { ...item, quantity: parseFloat(newQuantity.toFixed(3)) };
                 }
                 return item;
             });
         });
+    };
+
+    const setExactQuantity = (productId, value) => {
+        const qty = parseFloat(value);
+        if (isNaN(qty) || qty <= 0) return;
+
+        setCart(prevCart => prevCart.map(item => {
+            if (item.id === productId) {
+                const product = products.find(p => p.id === productId);
+                if (product.trackStock !== false && qty > product.stock) {
+                    alert(t('stockError') || 'Not enough stock!');
+                    return item;
+                }
+                return { ...item, quantity: qty };
+            }
+            return item;
+        }));
     };
 
     const openDiscountModal = (item) => {
@@ -176,7 +198,8 @@ const POS = () => {
                 deliveryFee: isOnlineOrder ? parseFloat(deliveryFee || 0) : 0,
                 timestamp: new Date().toISOString(),
                 customerInfo: isOnlineOrder ? { ...customerDetails, isDeliveryCOD } : null,
-                paymentMethod: paymentMethod
+                paymentMethod: paymentMethod,
+                status: 'completed'
             };
 
             // 1. Add Sale to DB
@@ -277,7 +300,7 @@ const POS = () => {
                                                 <h3 className="font-semibold text-gray-800 line-clamp-2">{product.name}</h3>
                                                 {product.trackStock !== false ? (
                                                     <p className={`text-sm ${availableStock === 0 ? 'text-red-500 font-bold' : 'text-gray-500'}`}>
-                                                        {availableStock} {t('inStock')}
+                                                        {availableStock} {t(product.unit || 'units')} {t('inStock')}
                                                     </p>
                                                 ) : (
                                                     <p className="text-sm text-blue-600 font-bold flex items-center gap-1">
@@ -353,7 +376,12 @@ const POS = () => {
                                                     >
                                                         <Minus size={12} />
                                                     </button>
-                                                    <span className="w-4 text-center text-xs font-bold">{item.quantity}</span>
+                                                    <span
+                                                        onClick={() => setQuantityModal({ open: true, itemId: item.id, quantity: item.quantity.toString(), unit: item.unit })}
+                                                        className="w-16 text-center text-xs font-bold cursor-pointer hover:bg-white rounded transition-colors"
+                                                    >
+                                                        {item.quantity} {t(item.unit || 'units')}
+                                                    </span>
                                                     <button
                                                         onClick={() => updateQuantity(item.id, 1)}
                                                         className="p-0.5 hover:bg-gray-100 rounded text-gray-600"
@@ -714,6 +742,48 @@ const POS = () => {
                                 {lastSale.customerInfo ? <FileText size={18} /> : <Printer size={18} />}
                                 {lastSale.customerInfo ? (t('downloadPDF') || 'Download PDF') : (t('printReceipt') || 'Print Receipt')}
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {/* Manual Quantity Modal */}
+            {quantityModal.open && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
+                        <div className="p-6">
+                            <h3 className="text-xl font-bold text-gray-800 mb-4">Set Quantity ({t(quantityModal.unit)})</h3>
+                            <input
+                                type="number"
+                                step="any"
+                                autoFocus
+                                value={quantityModal.quantity}
+                                onChange={(e) => setQuantityModal({ ...quantityModal, quantity: e.target.value })}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        setExactQuantity(quantityModal.itemId, quantityModal.quantity);
+                                        setQuantityModal({ ...quantityModal, open: false });
+                                    }
+                                    if (e.key === 'Escape') setQuantityModal({ ...quantityModal, open: false });
+                                }}
+                                className="w-full text-3xl font-bold text-center py-4 border-2 border-blue-100 rounded-xl focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none transition-all"
+                            />
+                            <div className="grid grid-cols-2 gap-3 mt-6">
+                                <button
+                                    onClick={() => setQuantityModal({ ...quantityModal, open: false })}
+                                    className="py-3 px-4 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50 transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setExactQuantity(quantityModal.itemId, quantityModal.quantity);
+                                        setQuantityModal({ ...quantityModal, open: false });
+                                    }}
+                                    className="py-3 px-4 rounded-xl bg-blue-600 font-bold text-white hover:bg-blue-700 shadow-lg shadow-blue-200 transition-colors"
+                                >
+                                    Update
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>

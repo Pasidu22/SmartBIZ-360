@@ -26,9 +26,37 @@ function initDB() {
 
     // Perform Migration if needed
     migrateFromJSON(userDataPath);
+    migrateExpenseTable();
+    migrateProductTable();
 
     // Security: Clear active session on startup to force login
     clearActiveSession();
+}
+
+function migrateExpenseTable() {
+    try {
+        db.prepare("ALTER TABLE expenses ADD COLUMN type TEXT DEFAULT 'daily'").run();
+        console.log('Migrated expenses table: Added type column.');
+    } catch (err) { }
+
+    const newColumns = [
+        { name: 'expenseDate', type: 'TEXT' },
+        { name: 'paymentDate', type: 'TEXT' },
+        { name: 'dueDate', type: 'TEXT' },
+        { name: 'paymentMethod', type: 'TEXT' },
+        { name: 'paymentStatus', type: "TEXT DEFAULT 'paid'" },
+        { name: 'vendor', type: 'TEXT' },
+        { name: 'attachmentPath', type: 'TEXT' }
+    ];
+
+    for (const col of newColumns) {
+        try {
+            db.prepare(`ALTER TABLE expenses ADD COLUMN ${col.name} ${col.type}`).run();
+            console.log(`Migrated expenses table: Added ${col.name} column.`);
+        } catch (err) {
+            // Column likely exists
+        }
+    }
 }
 
 function clearActiveSession() {
@@ -37,6 +65,20 @@ function clearActiveSession() {
         console.log('Security: Active session cleared on startup.');
     } catch (err) {
         console.error('Failed to clear session:', err);
+    }
+}
+
+function migrateProductTable() {
+    try {
+        const tableInfo = db.prepare("PRAGMA table_info(products)").all();
+        const hasUnit = tableInfo.some(col => col.name === 'unit');
+
+        if (!hasUnit) {
+            console.log('Migrating Products: Adding unit column...');
+            db.prepare("ALTER TABLE products ADD COLUMN unit TEXT DEFAULT 'units'").run();
+        }
+    } catch (err) {
+        console.error('Migration Error (Products):', err.message);
     }
 }
 
@@ -53,6 +95,7 @@ function createTables() {
             barcode TEXT,
             image TEXT,
             expireDate TEXT,
+            unit TEXT DEFAULT 'units',
             active INTEGER DEFAULT 1
         );
 
@@ -89,6 +132,23 @@ function createTables() {
         CREATE TABLE IF NOT EXISTS app_state (
             key TEXT PRIMARY KEY,
             value TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS expenses (
+            id TEXT PRIMARY KEY,
+            description TEXT,
+            amount REAL,
+            category TEXT,
+            date TEXT,
+            timestamp TEXT,
+            type TEXT DEFAULT 'daily',
+            expenseDate TEXT,
+            paymentDate TEXT,
+            dueDate TEXT,
+            paymentMethod TEXT,
+            paymentStatus TEXT DEFAULT 'paid',
+            vendor TEXT,
+            attachmentPath TEXT
         );
     `;
     db.exec(schema);
@@ -268,15 +328,15 @@ const getProducts = () => {
 }
 
 function addProduct(product) {
-    const stmt = db.prepare('INSERT INTO products (id, name, price, cost, stock, category, barcode, image, trackStock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const stmt = db.prepare('INSERT INTO products (id, name, price, cost, stock, category, barcode, image, trackStock, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const id = Date.now().toString();
-    const result = stmt.run(id, product.name, product.price, product.cost || 0, product.stock, product.category || '', product.barcode || '', product.image || '', product.trackStock ? 1 : 0);
+    const result = stmt.run(id, product.name, product.price, product.cost || 0, product.stock, product.category || '', product.barcode || '', product.image || '', product.trackStock ? 1 : 0, product.unit || 'units');
     return result.changes > 0;
 }
 
 function updateProduct(product) {
-    const stmt = db.prepare('UPDATE products SET name = ?, price = ?, cost = ?, stock = ?, category = ?, barcode = ?, image = ?, trackStock = ? WHERE id = ?');
-    const result = stmt.run(product.name, product.price, product.cost || 0, product.stock, product.category || '', product.barcode || '', product.image || '', product.trackStock ? 1 : 0, product.id);
+    const stmt = db.prepare('UPDATE products SET name = ?, price = ?, cost = ?, stock = ?, category = ?, barcode = ?, image = ?, trackStock = ?, unit = ? WHERE id = ?');
+    const result = stmt.run(product.name, product.price, product.cost || 0, product.stock, product.category || '', product.barcode || '', product.image || '', product.trackStock ? 1 : 0, product.unit || 'units', product.id);
     return result.changes > 0;
 }
 
@@ -298,18 +358,18 @@ function addSale(sale) {
     const result = stmt.run(
         id,
         sale.total,
-        sale.subtotal || sale.total,
-        sale.discount || 0,
-        sale.taxAmount || 0,
-        sale.taxRate || 0,
-        sale.billDiscountPercentage || 0,
-        sale.deliveryFee || 0,
-        sale.timestamp || date,
+        sale.subtotal,
+        sale.discount,
+        sale.taxAmount,
+        sale.taxRate,
+        sale.billDiscountPercentage,
+        sale.deliveryFee,
+        sale.timestamp,
         date,
         itemsStr,
         customerInfoStr,
-        sale.paymentMethod || 'cash',
-        'completed'
+        sale.paymentMethod,
+        sale.status
     );
     return result.changes > 0;
 }
@@ -363,13 +423,13 @@ function voidSale(saleId, autoRestore = false, type = 'void', reason = null) {
     if (missingProducts.length > 0) {
         if (autoRestore) {
             console.log('Auto-restoring missing products:', missingProducts);
-            const insertProductStmt = db.prepare('INSERT INTO products (id, name, price, cost, stock, trackStock, category) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            const insertProductStmt = db.prepare('INSERT INTO products (id, name, price, cost, stock, trackStock, category, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             for (const item of items) {
                 const prod = checkProductStmt.get(item.id);
                 if (!prod) {
                     // Re-add product from sale item data
                     // Initial stock is 0, will be updated by the void transaction
-                    insertProductStmt.run(item.id, item.name, item.price || 0, item.cost || 0, 0, 1, 'Restored');
+                    insertProductStmt.run(item.id, item.name, item.price || 0, item.cost || 0, 0, 1, 'Restored', item.unit || 'units');
                 }
             }
         } else {
@@ -397,6 +457,93 @@ function voidSale(saleId, autoRestore = false, type = 'void', reason = null) {
         console.error('Transaction failed for voiding sale:', saleId, err);
         return { success: false, error: 'transaction_failed', details: err.message };
     }
+}
+
+// ==========================================
+// Expense Functions
+// ==========================================
+
+function getExpenses() {
+    const stmt = db.prepare('SELECT * FROM expenses ORDER BY timestamp DESC');
+    return stmt.all();
+}
+
+function addExpense(expense) {
+    const stmt = db.prepare(`
+        INSERT INTO expenses (
+            id, description, amount, category, date, timestamp, type, 
+            expenseDate, paymentDate, dueDate, paymentMethod, paymentStatus, vendor, attachmentPath
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const id = Date.now().toString();
+    const timestamp = new Date().toISOString();
+
+    // Compatibility: Use expenseDate if provided, otherwise fallback to existing date logic
+    let expenseDate = expense.expenseDate || expense.date;
+    if (!expenseDate) {
+        expenseDate = new Date().toISOString().split('T')[0];
+    }
+
+    const result = stmt.run(
+        id,
+        expense.description,
+        expense.amount,
+        expense.category || 'Other',
+        expenseDate, // Legacy column 'date' maps to 'expenseDate' for PnL compatibility
+        timestamp,
+        expense.type || 'daily',
+        expenseDate,
+        expense.paymentDate || timestamp.split('T')[0],
+        expense.dueDate || null,
+        expense.paymentMethod || 'cash',
+        expense.paymentStatus || 'unpaid',
+        expense.vendor || '',
+        expense.attachmentPath || null
+    );
+    return result.changes > 0;
+}
+
+function updateExpense(id, expense) {
+    const stmt = db.prepare(`
+        UPDATE expenses SET 
+            description = ?, 
+            amount = ?, 
+            category = ?, 
+            date = ?, 
+            type = ?, 
+            expenseDate = ?, 
+            paymentDate = ?, 
+            dueDate = ?, 
+            paymentMethod = ?, 
+            paymentStatus = ?, 
+            vendor = ?, 
+            attachmentPath = ?
+        WHERE id = ?
+    `);
+
+    let expenseDate = expense.expenseDate || expense.date;
+    const result = stmt.run(
+        expense.description || '',
+        expense.amount || 0,
+        expense.category || 'Other',
+        expenseDate,
+        expense.type || 'daily',
+        expenseDate,
+        expense.paymentDate || new Date().toISOString().split('T')[0],
+        expense.dueDate || null,
+        expense.paymentMethod || 'cash',
+        expense.paymentStatus || 'unpaid',
+        expense.vendor || '',
+        expense.attachmentPath || null,
+        id
+    );
+    return result.changes > 0;
+}
+
+function deleteExpense(id) {
+    const stmt = db.prepare('DELETE FROM expenses WHERE id = ?');
+    const result = stmt.run(id);
+    return result.changes > 0;
 }
 
 // ==========================================
@@ -475,6 +622,10 @@ module.exports = {
     addSale,
     getSales,
     voidSale,
+    getExpenses,
+    addExpense,
+    updateExpense,
+    deleteExpense,
     registerUser,
     loginUser,
     getUser,

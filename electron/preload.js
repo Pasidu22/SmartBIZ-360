@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld('api', {
     // Sales
     addSale: (sale) => ipcRenderer.invoke('add-sale', sale),
     getSales: () => ipcRenderer.invoke('get-sales'),
+    getExpenses: () => ipcRenderer.invoke('get-expenses'),
+    addExpense: (expense) => ipcRenderer.invoke('add-expense', expense),
+    updateExpense: (id, expense) => ipcRenderer.invoke('update-expense', id, expense),
+    deleteExpense: (id) => ipcRenderer.invoke('delete-expense', id),
     printSilent: () => ipcRenderer.invoke('print-silent'),
 
     // Auth
@@ -28,4 +32,9 @@ contextBridge.exposeInMainWorld('api', {
     // System Maintenance
     backupData: () => ipcRenderer.invoke('backup-data'),
     restoreData: () => ipcRenderer.invoke('restore-data'),
+
+    // Attachments
+    saveAttachment: (path) => ipcRenderer.invoke('save-attachment', path),
+    openAttachment: (fileName) => ipcRenderer.invoke('open-attachment', fileName),
+    selectFile: () => ipcRenderer.invoke('select-file'),
 })

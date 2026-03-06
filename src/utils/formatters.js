@@ -18,16 +18,38 @@ export const formatCurrency = (amount, prefix = 'LKR') => {
 };
 
 /**
+ * Formats a number as a compact currency string (e.g., 1.25M, 1.25B) for high values.
+ * @param {number|string} amount 
+ * @param {string} prefix 
+ * @returns {string}
+ */
+export const formatCompactCurrency = (amount, prefix = 'LKR') => {
+    const numericValue = typeof amount === 'string' ? parseFloat(amount) : amount;
+    if (isNaN(numericValue)) return `${prefix} 0.00`;
+
+    if (numericValue >= 1000000000) {
+        return `${prefix} ${(numericValue / 1000000000).toFixed(2)}B`;
+    }
+    if (numericValue >= 1000000) {
+        return `${prefix} ${(numericValue / 1000000).toFixed(2)}M`;
+    }
+
+    return formatCurrency(numericValue, prefix);
+};
+
+/**
  * Returns a Tailwind font-size class based on string length for responsive cards.
  * @param {string|number} value - The value to check.
  * @returns {string} - Tailwind class.
  */
 export const getDynamicFontSize = (value) => {
     const str = String(value);
-    if (str.length > 18) return 'text-base';
-    if (str.length > 15) return 'text-lg';
-    if (str.length > 12) return 'text-xl';
-    return 'text-2xl';
+    if (str.length > 18) return 'text-[10px]';
+    if (str.length > 16) return 'text-xs';
+    if (str.length > 14) return 'text-sm';
+    if (str.length > 12) return 'text-base';
+    if (str.length > 10) return 'text-lg';
+    return 'text-xl';
 };
 
 /**

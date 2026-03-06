@@ -147,13 +147,46 @@ const Sales = () => {
     };
 
     const getExportData = () => {
-        return filteredSales.map(sale => ({
-            Date: new Date(sale.timestamp).toLocaleDateString(),
-            Time: new Date(sale.timestamp).toLocaleTimeString(),
-            OrderID: new Date(sale.timestamp).getTime().toString().slice(-6),
-            Items: sale.items.map(i => `${i.name} (${i.quantity})`).join(', '),
-            Total: sale.total.toFixed(2)
-        }));
+        let totalGross = 0;
+        let totalDisc = 0;
+        let totalNet = 0;
+
+        const rows = filteredSales.map(sale => {
+            const gross = sale.total + (parseFloat(sale.discount) || 0);
+            const disc = (parseFloat(sale.discount) || 0);
+            const net = sale.total;
+
+            totalGross += gross;
+            totalDisc += disc;
+            totalNet += net;
+
+            return {
+                [t('date')]: new Date(sale.timestamp).toLocaleDateString(),
+                [t('time')]: new Date(sale.timestamp).toLocaleTimeString(),
+                [t('orderId')]: new Date(sale.timestamp).getTime().toString().slice(-6),
+                [t('items')]: sale.items.map(i => `${i.name} (${i.quantity})`).join(', '),
+                [t('paymentMethod')]: sale.paymentMethod || 'cash',
+                [t('grossRevenue')]: gross.toFixed(2),
+                [t('totalDiscounts')]: disc.toFixed(2),
+                [t('netSales')]: net.toFixed(2)
+            };
+        });
+
+        // Add Total row for Excel/CSV
+        if (rows.length > 0) {
+            rows.push({
+                [t('date')]: t('total').toUpperCase(),
+                [t('time')]: '',
+                [t('orderId')]: '',
+                [t('items')]: '',
+                [t('paymentMethod')]: '',
+                [t('grossRevenue')]: totalGross.toFixed(2),
+                [t('totalDiscounts')]: totalDisc.toFixed(2),
+                [t('netSales')]: totalNet.toFixed(2)
+            });
+        }
+
+        return rows;
     };
 
     const exportToCSV = () => {
@@ -186,19 +219,67 @@ const Sales = () => {
                 doc.text(dateFilter, 14, 28);
             }
 
-            const tableColumn = ["Date", "Time", "Order ID", "Items", "Total (LKR)"];
-            const tableRows = filteredSales.map(sale => [
-                new Date(sale.timestamp).toLocaleDateString(),
-                new Date(sale.timestamp).toLocaleTimeString(),
-                new Date(sale.timestamp).getTime().toString().slice(-6),
-                sale.items.map(i => i.name).join(', '),
-                sale.total.toFixed(2)
-            ]);
+            const tableColumn = [
+                t('date'),
+                t('time'),
+                t('orderId'),
+                t('items'),
+                t('paymentMethod'),
+                t('grossRevenue'),
+                t('totalDiscounts'),
+                t('netSales')
+            ];
+
+            let totalGross = 0;
+            let totalDisc = 0;
+            let totalNet = 0;
+
+            const tableRows = filteredSales.map(sale => {
+                const gross = sale.total + (parseFloat(sale.discount) || 0);
+                const disc = (parseFloat(sale.discount) || 0);
+                const net = sale.total;
+
+                totalGross += gross;
+                totalDisc += disc;
+                totalNet += net;
+
+                return [
+                    new Date(sale.timestamp).toLocaleDateString(),
+                    new Date(sale.timestamp).toLocaleTimeString(),
+                    new Date(sale.timestamp).getTime().toString().slice(-6),
+                    sale.items.map(i => i.name).join(', '),
+                    sale.paymentMethod || 'cash',
+                    gross.toFixed(2),
+                    disc.toFixed(2),
+                    net.toFixed(2)
+                ];
+            });
+
+            // Add footer row
+            const footerRow = [
+                t('total').toUpperCase(),
+                '',
+                '',
+                '',
+                '',
+                totalGross.toFixed(2),
+                totalDisc.toFixed(2),
+                totalNet.toFixed(2)
+            ];
 
             autoTable(doc, {
                 head: [tableColumn],
                 body: tableRows,
-                startY: dateFilter ? 35 : 30,
+                foot: [footerRow],
+                startY: 35,
+                theme: 'striped',
+                headStyles: { fillColor: [37, 99, 235] }, // blue-600
+                footStyles: { fillColor: [243, 244, 246], textColor: [0, 0, 0], fontStyle: 'bold' },
+                styles: { fontSize: 8, cellPadding: 2, overflow: 'linebreak' },
+                columnStyles: {
+                    3: { cellWidth: 40 }, // Items column width
+                    4: { cellWidth: 20 }, // Payment Method
+                }
             });
 
             doc.save(`${filename}.pdf`);
@@ -524,9 +605,9 @@ const Sales = () => {
                                                         {sale.items.map(i => i.name).join(', ')}
                                                     </span>
                                                 </td>
-                                                <td className="p-4 font-bold text-gray-800 text-right">
+                                                <td className="p-4 font-bold text-gray-800 text-right whitespace-nowrap">
                                                     {formatCurrency(sale.total)}
-                                                    {sale.deliveryFee > 0 && (
+                                                    {sale.deliveryFee > 0 && !sale.customerInfo?.isDeliveryCOD && (
                                                         <div className="text-[10px] text-gray-500 font-normal">
                                                             ({t('inclDelivery')}: {formatCurrency(sale.deliveryFee)})
                                                         </div>

@@ -6,6 +6,7 @@ import POS from './pages/POS';
 import Products from './pages/Products';
 import Sales from './pages/Sales';
 import PnL from './pages/PnL';
+import Expenses from './pages/Expenses';
 import Procurement from './pages/Procurement'; // New Import
 import Finance from './pages/Finance';
 import CRM from './pages/CRM';
@@ -31,6 +32,7 @@ const router = createHashRouter([
             { path: 'products', element: <Products /> },
             { path: 'sales', element: <Sales /> },
             { path: 'pnl', element: <PnL /> },
+            { path: 'expenses', element: <Expenses /> },
             { path: 'procurement', element: <Procurement /> }, // New Route
             { path: 'finance', element: <Finance /> },
             { path: 'crm', element: <CRM /> },

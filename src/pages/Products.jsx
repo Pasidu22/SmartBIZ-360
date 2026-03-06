@@ -9,7 +9,7 @@ const Products = () => {
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
-    const [formData, setFormData] = useState({ name: '', price: '', cost: '', stock: '', trackStock: true });
+    const [formData, setFormData] = useState({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units' });
     const [editingId, setEditingId] = useState(null);
 
     useEffect(() => {
@@ -40,12 +40,22 @@ const Products = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
+            let finalStock = 0;
+            if (formData.trackStock) {
+                if (['kg', 'l'].includes(formData.unit)) {
+                    finalStock = (parseFloat(formData.stock_major) || 0) + ((parseFloat(formData.stock_minor) || 0) / 1000);
+                } else {
+                    finalStock = parseFloat(formData.stock) || 0;
+                }
+            }
+
             const productData = {
                 name: formData.name,
                 price: parseFloat(formData.price),
                 cost: parseFloat(formData.cost) || 0,
-                stock: formData.trackStock ? parseInt(formData.stock) : 0,
-                trackStock: formData.trackStock
+                stock: finalStock,
+                trackStock: formData.trackStock,
+                unit: formData.unit || 'units'
             };
 
             if (editingId) {
@@ -55,7 +65,7 @@ const Products = () => {
             }
 
             setShowModal(false);
-            setFormData({ name: '', price: '', cost: '', stock: '', trackStock: true });
+            setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units' });
             setEditingId(null);
             loadProducts();
         } catch (error) {
@@ -75,12 +85,22 @@ const Products = () => {
     };
 
     const openEdit = (product) => {
+        let major = '', minor = '';
+        if (['kg', 'l'].includes(product.unit)) {
+            const stockValue = parseFloat(product.stock) || 0;
+            major = Math.floor(stockValue).toString();
+            minor = Math.round((stockValue * 1000) % 1000).toString();
+        }
+
         setFormData({
             name: product.name,
             price: product.price,
             cost: product.cost || '',
-            stock: product.stock,
-            trackStock: product.trackStock !== undefined ? product.trackStock : true
+            stock: product.stock.toString(),
+            stock_major: major,
+            stock_minor: minor,
+            trackStock: product.trackStock !== undefined ? product.trackStock : true,
+            unit: product.unit || 'units'
         });
         setEditingId(product.id);
         setShowModal(true);
@@ -92,7 +112,7 @@ const Products = () => {
                 <h2 className="text-2xl font-bold text-gray-800">{t('productManagement')}</h2>
                 <button
                     onClick={() => {
-                        setFormData({ name: '', price: '', cost: '', stock: '', trackStock: true });
+                        setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units' });
                         setEditingId(null);
                         setShowModal(true);
                     }}
@@ -145,7 +165,7 @@ const Products = () => {
                                         <td className="p-4">
                                             {product.trackStock === true ? (
                                                 <span className={`px-2 py-1 rounded-full text-xs font-medium ${product.stock > 10 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                    {product.stock} {t('inStock')}
+                                                    {product.stock} {t(product.unit || 'units')} {t('inStock')}
                                                 </span>
                                             ) : (
                                                 <span className="px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700 flex w-fit items-center gap-1">
@@ -227,6 +247,19 @@ const Products = () => {
                                 </div>
                             </div>
 
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">Stock Unit</label>
+                                <select
+                                    value={formData.unit}
+                                    onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                                >
+                                    <option value="units">{t('units')}</option>
+                                    <option value="kg">{t('kg')}</option>
+                                    <option value="l">{t('l')}</option>
+                                </select>
+                            </div>
+
                             {/* Track Stock Toggle */}
                             <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
                                 <button
@@ -248,15 +281,46 @@ const Products = () => {
                             {formData.trackStock && (
                                 <div className="animate-in fade-in slide-in-from-top-2 duration-200">
                                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('stock')}</label>
-                                    <input
-                                        type="number"
-                                        required={formData.trackStock}
-                                        min="0"
-                                        value={formData.stock}
-                                        onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
-                                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
-                                        placeholder="0"
-                                    />
+                                    {['kg', 'l'].includes(formData.unit) ? (
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="number"
+                                                    required
+                                                    min="0"
+                                                    value={formData.stock_major}
+                                                    onChange={(e) => setFormData({ ...formData, stock_major: e.target.value })}
+                                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                                                    placeholder="0"
+                                                />
+                                                <span className="text-gray-500 font-bold">{formData.unit === 'kg' ? 'Kg' : 'L'}</span>
+                                            </div>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="number"
+                                                    required
+                                                    min="0"
+                                                    max="999"
+                                                    value={formData.stock_minor}
+                                                    onChange={(e) => setFormData({ ...formData, stock_minor: e.target.value })}
+                                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                                                    placeholder="0"
+                                                />
+                                                <span className="text-gray-500 font-bold">{formData.unit === 'kg' ? 'g' : 'mL'}</span>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            required={formData.trackStock}
+                                            step={formData.unit === 'units' ? '1' : '0.001'}
+                                            min="0"
+                                            value={formData.stock}
+                                            onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
+                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                                            placeholder="0"
+                                        />
+                                    )}
                                 </div>
                             )}
 

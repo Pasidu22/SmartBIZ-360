@@ -14,6 +14,7 @@ const Sidebar = () => {
         { name: t('pos'), path: '/pos', icon: <ShoppingCart size={20} /> },
         { name: t('products'), path: '/products', icon: <Package size={20} /> },
         { name: t('salesHistory'), path: '/sales', icon: <ListChecks size={20} /> },
+        { name: t('expenses'), path: '/expenses', icon: <Briefcase size={20} /> },
         { name: t('pnl'), path: '/pnl', icon: <TrendingUp size={20} /> },
         { name: t('socialMedia'), path: '/social', icon: <Share2 size={20} />, isAI: true },
         { name: t('crm'), path: '/crm', icon: <Globe size={20} />, isAI: true },
@@ -43,13 +44,13 @@ const Sidebar = () => {
             </div>
 
             {/* Dynamic Nav - Forces Full Height Fill with Zero Gaps */}
-            <nav className="flex-1 flex flex-col p-2 gap-1 overflow-hidden">
+            <nav className="flex-1 flex flex-col p-2 gap-1 overflow-y-auto custom-scrollbar">
                 {navItems.map((item) => (
                     <NavLink
                         key={item.path}
                         to={item.path}
                         className={({ isActive }) =>
-                            `flex-1 min-h-[48px] flex items-center justify-between px-4 rounded-xl transition-all duration-300 group relative overflow-hidden ${isActive
+                            `min-h-[48px] flex items-center justify-between px-4 rounded-xl transition-all duration-300 group relative overflow-hidden ${isActive
                                 ? 'bg-gradient-to-r from-blue-600/20 to-cyan-600/20 text-white shadow-[0_0_15px_rgba(6,182,212,0.15)] border border-blue-500/20'
                                 : 'text-gray-400 hover:bg-gray-800/60 hover:text-white border border-transparent'
                             }`

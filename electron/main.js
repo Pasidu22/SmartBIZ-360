@@ -38,6 +38,10 @@ app.whenReady().then(async () => {
     ipcMain.handle('delete-product', (event, id) => db.deleteProduct(id));
     ipcMain.handle('add-sale', (event, sale) => db.addSale(sale));
     ipcMain.handle('get-sales', () => db.getSales());
+    ipcMain.handle('get-expenses', () => db.getExpenses());
+    ipcMain.handle('add-expense', (event, expense) => db.addExpense(expense));
+    ipcMain.handle('update-expense', (event, id, expense) => db.updateExpense(id, expense));
+    ipcMain.handle('delete-expense', (event, id) => db.deleteExpense(id));
 
     // Silent Printing
     ipcMain.handle('print-silent', async (event) => {
@@ -89,6 +93,57 @@ app.whenReady().then(async () => {
             console.error('Backup failed:', error);
             return { success: false, error: error.message };
         }
+    });
+
+    // Backup & Restore Handlers
+    // ... (rest of backup/restore)
+
+    // Attachment Handlers
+    ipcMain.handle('save-attachment', async (event, sourcePath) => {
+        try {
+            const userDataPath = app.getPath('userData');
+            const attachmentsDir = path.join(userDataPath, 'attachments');
+
+            // Create directory if not exists
+            const fs = require('fs');
+            if (!fs.existsSync(attachmentsDir)) {
+                fs.mkdirSync(attachmentsDir, { recursive: true });
+            }
+
+            const fileName = `attach_${Date.now()}${path.extname(sourcePath)}`;
+            const destPath = path.join(attachmentsDir, fileName);
+
+            await require('fs').promises.copyFile(sourcePath, destPath);
+            return { success: true, fileName };
+        } catch (error) {
+            console.error('Save attachment failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('open-attachment', async (event, fileName) => {
+        try {
+            const userDataPath = app.getPath('userData');
+            const filePath = path.join(userDataPath, 'attachments', fileName);
+            const { shell } = require('electron');
+            await shell.openPath(filePath);
+            return { success: true };
+        } catch (error) {
+            console.error('Open attachment failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('select-file', async () => {
+        const { filePaths } = await dialog.showOpenDialog({
+            title: 'Select Invoice',
+            filters: [
+                { name: 'Images', extensions: ['jpg', 'png', 'jpeg'] },
+                { name: 'PDF', extensions: ['pdf'] }
+            ],
+            properties: ['openFile']
+        });
+        return filePaths[0];
     });
 
     ipcMain.handle('restore-data', async () => {

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
-import { Save, RefreshCw, AlertTriangle, Cloud, HelpCircle, HardDrive, Settings as SettingsIcon, Globe, ShoppingCart, Plus, Clock, TrendingUp } from 'lucide-react';
+import { Save, RefreshCw, AlertTriangle, Cloud, HelpCircle, HardDrive, Settings as SettingsIcon, Globe, ShoppingCart, Plus, Clock, TrendingUp, LayoutDashboard, ListChecks, Package, Briefcase } from 'lucide-react';
 
 const Settings = () => {
     const { t, language, setLanguage } = useLanguage();
@@ -308,6 +308,16 @@ const Settings = () => {
                 </h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    {/* Dashboard Guidance */}
+                    <div className="space-y-3 p-4 bg-gray-50 rounded-xl border border-gray-100">
+                        <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                            <LayoutDashboard size={20} className="text-blue-600" />
+                            {t('dashboardTitleGuidance')}
+                        </h3>
+                        <p className="text-sm text-gray-700 leading-relaxed">{t('dashboardDescGuidance')}</p>
+                        <p className="text-xs font-bold text-blue-700 pt-2 border-t border-gray-100">{t('dashboardImportance')}</p>
+                    </div>
+
                     {/* POS Guidance */}
                     <div className="space-y-3 p-4 bg-blue-50/50 rounded-xl border border-blue-100">
                         <h3 className="text-lg font-bold text-blue-900 flex items-center gap-2">
@@ -321,7 +331,7 @@ const Settings = () => {
                     {/* Products Guidance */}
                     <div className="space-y-3 p-4 bg-purple-50/50 rounded-xl border border-purple-100">
                         <h3 className="text-lg font-bold text-purple-900 flex items-center gap-2">
-                            <Plus size={20} className="text-purple-600" />
+                            <Package size={20} className="text-purple-600" />
                             {t('productsTitleGuidance')}
                         </h3>
                         <p className="text-sm text-gray-700 leading-relaxed">{t('productsDescGuidance')}</p>
@@ -331,11 +341,21 @@ const Settings = () => {
                     {/* Sales History Guidance */}
                     <div className="space-y-3 p-4 bg-green-50/50 rounded-xl border border-green-100">
                         <h3 className="text-lg font-bold text-green-900 flex items-center gap-2">
-                            <Clock size={20} className="text-green-600" />
+                            <ListChecks size={20} className="text-green-600" />
                             {t('salesTitleGuidance')}
                         </h3>
                         <p className="text-sm text-gray-700 leading-relaxed">{t('salesDescGuidance')}</p>
                         <p className="text-xs font-bold text-green-700 pt-2 border-t border-green-100">{t('salesImportance')}</p>
+                    </div>
+
+                    {/* Expenses Guidance */}
+                    <div className="space-y-3 p-4 bg-rose-50/50 rounded-xl border border-rose-100">
+                        <h3 className="text-lg font-bold text-rose-900 flex items-center gap-2">
+                            <Briefcase size={20} className="text-rose-600" />
+                            {t('expensesTitleGuidance')}
+                        </h3>
+                        <p className="text-sm text-gray-700 leading-relaxed">{t('expensesDescGuidance')}</p>
+                        <p className="text-xs font-bold text-rose-700 pt-2 border-t border-rose-100">{t('expensesImportance')}</p>
                     </div>
 
                     {/* PnL Guidance */}

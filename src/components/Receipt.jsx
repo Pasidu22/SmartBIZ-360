@@ -79,7 +79,7 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                                 <td className="truncate">
                                     {item.name}
                                 </td>
-                                <td className="text-center align-top">{item.quantity}</td>
+                                <td className="text-center align-top">{item.quantity} {t(item.unit || 'units')}</td>
                                 <td className="text-right align-top">{formatCurrency(item.price - (item.discount || 0), '')}</td>
                                 <td className="text-right align-top">{formatCurrency(itemTotal, '')}</td>
                             </tr>

@@ -78,7 +78,7 @@ export const generateReceiptPDF = (sale, businessProfile, t) => {
             const itemTotal = (item.price * item.quantity) - ((item.discount || 0) * item.quantity);
             return [
                 item.name, // Strictly removed discount annotation
-                item.quantity.toString(),
+                `${item.quantity} ${safeT(item.unit || 'units', item.unit || 'Units')}`,
                 (item.price - (item.discount || 0)).toFixed(2),
                 itemTotal.toFixed(2)
             ];

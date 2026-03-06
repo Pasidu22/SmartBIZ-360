@@ -19,14 +19,14 @@
         scrollbar-width: none;
     }
 
-    /* Modern Custom Scrollbar */
+    /* Modern Custom Scrollbar - Dark Theme Optimized */
     .custom-scrollbar {
         scrollbar-width: thin;
-        scrollbar-color: #cbd5e1 transparent;
+        scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
     }
 
     .custom-scrollbar::-webkit-scrollbar {
-        width: 6px;
+        width: 4px; /* Even thinner */
     }
 
     .custom-scrollbar::-webkit-scrollbar-track {
@@ -34,13 +34,13 @@
     }
 
     .custom-scrollbar::-webkit-scrollbar-thumb {
-        background: #e2e8f0;
-        border-radius: 10px;
-        transition: all 0.3s;
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 20px;
+        transition: background 0.3s ease;
     }
 
-    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-        background: #cbd5e1;
+    .custom-scrollbar:hover::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.2);
     }
 
     /* Strict Print Isolation */

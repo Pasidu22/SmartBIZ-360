@@ -1,32 +1,30 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-    Package, ShoppingBag, TrendingUp, AlertTriangle,
+    Package, ShoppingBag, TrendingUp, TrendingDown, AlertTriangle,
     ArrowUpRight, ArrowDownRight, Clock
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, formatCompactCurrency, getDynamicFontSize } from '../utils/formatters';
 import LkrIcon from '../components/LkrIcon';
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer
 } from 'recharts';
 
 const StatCard = ({ title, value, subValue, icon, color, trend }) => {
-    // Dynamic font size for large strings (e.g., LKR 5,000,000.00)
-    const getFontSize = (val) => {
-        const str = String(val);
-        if (str.length > 16) return 'text-lg';
-        if (str.length > 13) return 'text-xl';
-        return 'text-2xl';
-    };
+    const fontSizeClass = getDynamicFontSize(value);
 
     return (
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between hover:shadow-md transition-shadow group">
-            <div className="flex-1 min-w-0 pr-2">
-                <p className="text-sm font-medium text-gray-500 mb-1 truncate">{title}</p>
-                <h3 className={`font-bold text-gray-800 transition-all break-all ${getFontSize(value)}`}>{value}</h3>
-                {subValue && <p className={`text-xs mt-1 truncate ${trend === 'up' ? 'text-green-500' : 'text-gray-400'}`}>{subValue}</p>}
+        <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-3 hover:shadow-md transition-shadow group overflow-hidden">
+            <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-gray-500 mb-1 truncate uppercase tracking-wider">{title}</p>
+                <div className="flex items-baseline gap-1">
+                    <h3 className={`font-bold text-gray-800 transition-all whitespace-nowrap overflow-hidden text-ellipsis leading-tight ${fontSizeClass}`}>
+                        {value}
+                    </h3>
+                </div>
+                {subValue && <p className={`text-[10px] mt-1 truncate font-medium ${trend === 'up' ? 'text-green-500' : 'text-gray-400'}`}>{subValue}</p>}
             </div>
-            <div className={`p-3 rounded-lg flex-shrink-0 ${color}`}>
+            <div className={`p-3 rounded-xl flex-shrink-0 ${color}`}>
                 {icon}
             </div>
         </div>
@@ -38,10 +36,10 @@ const Dashboard = () => {
     const [loading, setLoading] = useState(true);
     const [stats, setStats] = useState({
         todayRevenue: 0,
-        monthRevenue: 0,
-        totalOrders: 0,
-        lowStockCount: 0,
-        netProfit: 0
+        todayCOGS: 0,
+        todayExpenses: 0,
+        todayNetProfit: 0,
+        lowStockCount: 0
     });
     const [recentSales, setRecentSales] = useState([]);
     const [topProducts, setTopProducts] = useState([]);
@@ -53,8 +51,9 @@ const Dashboard = () => {
             try {
                 const products = await window.api.getProducts();
                 const sales = await window.api.getSales();
+                const expenses = await window.api.getExpenses();
 
-                processDashboardData(products, sales);
+                processDashboardData(products, sales, expenses);
             } catch (error) {
                 console.error("Failed to fetch dashboard data", error);
             } finally {
@@ -65,23 +64,24 @@ const Dashboard = () => {
         fetchData();
     }, []);
 
-    const processDashboardData = (products, sales) => {
+    const processDashboardData = (products, sales, expenses) => {
         const today = new Date();
         const currentMonth = today.toISOString().slice(0, 7);
-        const todayStr = today.toISOString().split('T')[0];
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-        // 1. KPIs
+        // 1. KPIs (Daily focus)
         let todayRev = 0;
-        let monthRev = 0;
-        let totalCost = 0; // For simple net profit calc based on ALL sales (or adjust to today/month if preferred)
-        let totalRevenue = 0;
-        let totalTax = 0;
+        let todayCOGS = 0;
+        let todayTax = 0;
+        let todayDeliveryFee = 0;
+        let todayExpenses = (expenses || []).filter(exp => (exp.expenseDate || exp.date) === todayStr && (!exp.type || exp.type === 'daily')).reduce((sum, exp) => sum + (exp.amount || 0), 0);
+        let monthlyExpenses = (expenses || []).filter(exp => (exp.expenseDate || exp.date || '').slice(0, 7) === currentMonth && (!exp.type || exp.type === 'daily' || exp.type === 'monthly')).reduce((sum, exp) => sum + (exp.amount || 0), 0);
 
         // Group sales by date for Trend Chart (Last 7 Days)
         const last7Days = [...Array(7)].map((_, i) => {
             const d = new Date();
             d.setDate(d.getDate() - i);
-            return d.toISOString().split('T')[0];
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         }).reverse();
 
         const trendMap = {};
@@ -91,25 +91,28 @@ const Dashboard = () => {
         const productSales = {};
 
         sales.forEach(sale => {
+            // Only process completed sales for revenue (skip voided/reversed)
+            if (sale.status && sale.status !== 'completed') return;
+
             const saleDate = new Date(sale.timestamp);
-            const saleDateStr = saleDate.toISOString().split('T')[0];
+            const saleDateStr = `${saleDate.getFullYear()}-${String(saleDate.getMonth() + 1).padStart(2, '0')}-${String(saleDate.getDate()).padStart(2, '0')}`;
             const saleMonthStr = saleDate.toISOString().slice(0, 7);
 
-            totalRevenue += sale.total;
-            totalTax += (parseFloat(sale.taxAmount) || 0);
+            if (saleDateStr === todayStr) {
+                todayRev += sale.total;
+                todayTax += (parseFloat(sale.taxAmount) || 0);
+                todayDeliveryFee += (parseFloat(sale.deliveryFee) || 0);
 
-            if (saleDateStr === todayStr) todayRev += sale.total;
-            if (saleMonthStr === currentMonth) monthRev += sale.total;
+                sale.items.forEach(item => {
+                    todayCOGS += (item.cost || 0) * item.quantity;
+                });
+            }
 
             if (trendMap.hasOwnProperty(saleDateStr)) {
                 trendMap[saleDateStr] += sale.total;
             }
 
-            // Calculate Cost & Profit (Approximate if cost not stored in older sales)
-            let saleCost = 0;
             sale.items.forEach(item => {
-                saleCost += (item.cost || 0) * item.quantity;
-
                 // Track product sales for Top List
                 if (!productSales[item.id]) {
                     productSales[item.id] = { name: item.name, quantity: 0, revenue: 0 };
@@ -117,7 +120,6 @@ const Dashboard = () => {
                 productSales[item.id].quantity += item.quantity;
                 productSales[item.id].revenue += item.quantity * item.price; // Approximate revenue contribution
             });
-            totalCost += saleCost;
         });
 
         // 2. Low Stock Logic
@@ -126,13 +128,13 @@ const Dashboard = () => {
         // 3. Format Data for State
         setStats({
             todayRevenue: todayRev,
-            monthRevenue: monthRev,
-            totalOrders: sales.length,
-            lowStockCount: lowStock.length,
-            netProfit: (totalRevenue - totalTax) - totalCost // Deduct tax as it's not income
+            todayCOGS: todayCOGS,
+            todayExpenses: todayExpenses,
+            todayNetProfit: (todayRev - todayTax - todayDeliveryFee) - todayCOGS - todayExpenses,
+            lowStockCount: lowStock.length
         });
 
-        setRecentSales(sales.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 5));
+        setRecentSales([...sales].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 5));
 
         setTopProducts(Object.values(productSales).sort((a, b) => b.quantity - a.quantity).slice(0, 5));
 
@@ -158,35 +160,42 @@ const Dashboard = () => {
             </div>
 
             {/* KPI Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
                 <StatCard
                     title={t('todayRevenue')}
-                    value={formatCurrency(stats.todayRevenue)}
+                    value={formatCompactCurrency(stats.todayRevenue)}
                     icon={<LkrIcon className="text-green-600" size={24} />}
                     color="bg-green-100"
                     trend="up"
                     subValue={t('dailyPerformance')}
                 />
                 <StatCard
-                    title={t('monthlyRevenue')}
-                    value={formatCurrency(stats.monthRevenue)}
-                    icon={<TrendingUp className="text-blue-600" size={24} />}
-                    color="bg-blue-100"
-                    subValue={`${t('totalOrders')}: ${stats.totalOrders}`}
+                    title={t('todayCOGS')}
+                    value={formatCompactCurrency(stats.todayCOGS)}
+                    icon={<TrendingDown className="text-orange-600" size={24} />}
+                    color="bg-orange-100"
+                    subValue={t('cost')}
+                />
+                <StatCard
+                    title={t('todayExpenses')}
+                    value={formatCompactCurrency(stats.todayExpenses)}
+                    icon={<AlertTriangle className="text-red-600" size={24} />}
+                    color="bg-red-100"
+                    subValue={t('expenses')}
+                />
+                <StatCard
+                    title={t('todayNetProfit')}
+                    value={formatCompactCurrency(stats.todayNetProfit)}
+                    icon={<LkrIcon className={`text-purple-600`} size={24} />}
+                    color="bg-purple-100"
+                    subValue={t('profit')}
                 />
                 <StatCard
                     title={t('lowStockAlert')}
                     value={stats.lowStockCount}
-                    icon={<AlertTriangle className="text-orange-600" size={24} />}
-                    color="bg-orange-100"
+                    icon={<Package className="text-red-500" size={24} />}
+                    color="bg-red-50"
                     subValue={t('itemsBelow5')}
-                />
-                <StatCard
-                    title={t('totalNetProfit')}
-                    value={formatCurrency(stats.netProfit)}
-                    icon={<LkrIcon className="text-purple-600" size={24} />}
-                    color="bg-purple-100"
-                    subValue={t('lifetimeProfit')}
                 />
             </div>
 
@@ -198,11 +207,11 @@ const Dashboard = () => {
                         {t('salesTrend')}
                     </h3>
                     <ResponsiveContainer width="100%" height="90%">
-                        <BarChart data={salesTrend}>
+                        <BarChart data={salesTrend} margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                             <CartesianGrid strokeDasharray="3 3" vertical={false} />
                             <XAxis dataKey="date" />
                             <YAxis
-                                tickFormatter={(val) => val >= 10000 ? `${(val / 1000).toFixed(0)}k` : val}
+                                tickFormatter={(val) => val >= 1000000 ? `${(val / 1000000).toFixed(1)}M` : (val >= 1000 ? `${(val / 1000).toFixed(0)}k` : val)}
                                 tick={{ fontSize: 12 }}
                             />
                             <Tooltip

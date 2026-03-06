@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,6 +8,7 @@ import { User, LogOut, MessageCircle, ShieldCheck, X, Calendar } from 'lucide-re
 const MainLayout = () => {
     const { user, logout, trialInfo, checkLicenseStatus } = useAuth();
     const { t, language } = useLanguage();
+    const location = useLocation();
     const [currentDate, setCurrentDate] = useState(new Date());
     const [showPurchaseModal, setShowPurchaseModal] = useState(false);
     const [systemId, setSystemId] = useState('');
@@ -99,6 +100,24 @@ const MainLayout = () => {
                         <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2 leading-none">
                             <span className="text-blue-600 line-clamp-1">{t('welcome')}</span>
                             <span className="line-clamp-1">{user?.businessName || 'SmartBIZ'}</span>
+
+                            {/* Header Support Icon - Visible everywhere */}
+                            <a
+                                href="https://wa.me/94752700347"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="ml-1 p-1.5 text-blue-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all group relative"
+                                title={t('customerSupport')}
+                            >
+                                <MessageCircle size={18} strokeWidth={2.5} className="group-hover:scale-110 transition-transform" />
+                                <span className="absolute -top-1 -right-1 w-2 h-2 bg-blue-500 rounded-full animate-pulse border-2 border-white"></span>
+
+                                {/* Hover Label - Premium Tooltip (Matched to Floating Button style) */}
+                                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 bg-white/80 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl border border-white/20 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-4 group-hover:translate-x-0 pointer-events-none z-[110]">
+                                    <p className="text-[10px] font-black text-gray-800 whitespace-nowrap uppercase tracking-wider leading-tight">{t('customerSupport')}</p>
+                                    <p className="text-[9px] text-blue-600 font-bold leading-tight mt-0.5 whitespace-nowrap">{t('supportTooltip')}</p>
+                                </div>
+                            </a>
                         </h2>
                         <p className="text-[10px] text-gray-500 capitalize leading-none mt-1">{formatDate(currentDate)}</p>
                     </div>
@@ -147,27 +166,29 @@ const MainLayout = () => {
                 <main className="flex-1 overflow-auto p-6 relative">
                     <Outlet />
 
-                    {/* Floating Customer Support Button */}
-                    <a
-                        href="https://wa.me/94752700347" // Placeholder number
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="fixed bottom-8 right-8 z-[100] group flex items-center gap-3"
-                    >
-                        {/* Tooltip on hover - Modern Glassmorphism */}
-                        <div className="bg-white/80 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl border border-white/20 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-4 group-hover:translate-x-0 pointer-events-none">
-                            <p className="text-xs font-black text-gray-800 whitespace-nowrap uppercase tracking-wider">{t('customerSupport')}</p>
-                            <p className="text-[10px] text-blue-600 font-bold">{t('supportTooltip')}</p>
-                        </div>
-
-                        {/* Theme-Mixed Pulse Circle */}
-                        <div className="relative">
-                            <div className="absolute inset-0 bg-blue-500 rounded-full animate-ping opacity-20 scale-125"></div>
-                            <div className="relative w-14 h-14 bg-gradient-to-tr from-blue-600 via-blue-500 to-cyan-500 text-white rounded-full shadow-[0_8px_30px_rgb(59,130,246,0.3)] flex items-center justify-center hover:scale-110 active:scale-95 transition-all duration-300 group-hover:shadow-[0_8px_30px_rgb(59,130,246,0.6)]">
-                                <MessageCircle size={28} className="drop-shadow-lg" />
+                    {/* Floating Customer Support Button - Dashboard Only */}
+                    {location.pathname === '/' && (
+                        <a
+                            href="https://wa.me/94752700347"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="fixed bottom-8 right-8 z-[100] group flex items-center gap-3 animate-in fade-in slide-in-from-bottom-5 duration-500"
+                        >
+                            {/* Tooltip on hover - Modern Glassmorphism */}
+                            <div className="bg-white/80 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl border border-white/20 opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-x-4 group-hover:translate-x-0 pointer-events-none">
+                                <p className="text-xs font-black text-gray-800 whitespace-nowrap uppercase tracking-wider">{t('customerSupport')}</p>
+                                <p className="text-[10px] text-blue-600 font-bold">{t('supportTooltip')}</p>
                             </div>
-                        </div>
-                    </a>
+
+                            {/* Theme-Mixed Pulse Circle */}
+                            <div className="relative">
+                                <div className="absolute inset-0 bg-blue-500 rounded-full animate-ping opacity-20 scale-125"></div>
+                                <div className="relative w-14 h-14 bg-gradient-to-tr from-blue-600 via-blue-500 to-cyan-500 text-white rounded-full shadow-[0_8px_30px_rgb(59,130,246,0.3)] flex items-center justify-center hover:scale-110 active:scale-95 transition-all duration-300 group-hover:shadow-[0_8px_30px_rgb(59,130,246,0.6)]">
+                                    <MessageCircle size={28} className="drop-shadow-lg" />
+                                </div>
+                            </div>
+                        </a>
+                    )}
                 </main>
             </div>
 

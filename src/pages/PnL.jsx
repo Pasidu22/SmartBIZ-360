@@ -2,13 +2,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
     Calendar, Filter, Download, TrendingUp, TrendingDown,
-    BarChart2, FileText, FileSpreadsheet, AlertTriangle
+    BarChart2, FileText, FileSpreadsheet, AlertTriangle, Package
 } from 'lucide-react';
 import LkrIcon from '../components/LkrIcon';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { formatCurrency, getDynamicFontSize } from '../utils/formatters';
+import { formatCurrency, formatCompactCurrency, getDynamicFontSize } from '../utils/formatters';
 import {
     LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
@@ -16,8 +16,9 @@ import {
 const PnL = () => {
     const { t } = useLanguage();
     const [allSales, setAllSales] = useState([]);
+    const [allExpenses, setAllExpenses] = useState([]);
     const [filteredSales, setFilteredSales] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [filteredExpenses, setFilteredExpenses] = useState([]);
     const [filterType, setFilterType] = useState('month'); // Default to current month
 
     // Filter Inputs
@@ -28,21 +29,26 @@ const PnL = () => {
     const [endDate, setEndDate] = useState('');
 
     useEffect(() => {
-        loadSales();
+        loadData();
     }, []);
 
     useEffect(() => {
         applyFilters();
     }, [allSales, filterType, selectedDate, selectedMonth, selectedYear, startDate, endDate]);
 
-    const loadSales = async () => {
+    const loadData = async () => {
         try {
-            const data = await window.api.getSales();
-            // Sort by date ascending for charts
-            const sorted = (data || []).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
-            setAllSales(sorted);
+            const [salesData, expensesData] = await Promise.all([
+                window.api.getSales(),
+                window.api.getExpenses()
+            ]);
+
+            // Sort sales by date ascending for charts
+            const sortedSales = (salesData || []).sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+            setAllSales(sortedSales);
+            setAllExpenses(expensesData || []);
         } catch (error) {
-            console.error("Error loading sales:", error);
+            console.error("Error loading data:", error);
         } finally {
             setLoading(false);
         }
@@ -53,7 +59,9 @@ const PnL = () => {
 
         if (filterType === 'date') {
             result = result.filter(sale => {
-                return new Date(sale.timestamp).toISOString().split('T')[0] === selectedDate;
+                const d = new Date(sale.timestamp);
+                const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                return ds === selectedDate;
             });
         } else if (filterType === 'month') {
             result = result.filter(sale => {
@@ -74,36 +82,89 @@ const PnL = () => {
                 });
             }
         }
+        // Filter by Date/Month/etc
+        let expenseResult = allExpenses;
+        if (filterType === 'date') {
+            expenseResult = expenseResult.filter(exp => {
+                const ds = exp.expenseDate || exp.date;
+                return ds === selectedDate && (!exp.type || exp.type === 'daily');
+            });
+        } else if (filterType === 'month') {
+            expenseResult = expenseResult.filter(exp => {
+                const month = (exp.expenseDate || exp.date || '').slice(0, 7);
+                return month === selectedMonth && (!exp.type || exp.type === 'daily' || exp.type === 'monthly');
+            });
+        } else if (filterType === 'year') {
+            expenseResult = expenseResult.filter(exp => {
+                const year = (exp.expenseDate || exp.date || '').slice(0, 4);
+                return year === selectedYear; // All types (daily, monthly, annual) included in year
+            });
+        } else if (filterType === 'range' && startDate && endDate) {
+            const start = new Date(startDate);
+            const end = new Date(endDate);
+            end.setHours(23, 59, 59, 999);
+            expenseResult = expenseResult.filter(exp => {
+                const expDate = new Date(exp.expenseDate || exp.date || exp.timestamp);
+                return expDate >= start && expDate <= end;
+            });
+        }
 
         setFilteredSales(result);
+        setFilteredExpenses(expenseResult);
     };
 
-    // Calculations
     const metrics = useMemo(() => {
-        let totalRevenue = 0;
+        let grossRevenue = 0;
         let totalCost = 0;
         let totalDiscount = 0;
         let totalTax = 0;
+        let totalDeliveryFee = 0;
+
+        // Group expenses by category
+        const expenseCategories = {};
+        let totalExpense = 0;
+        filteredExpenses.forEach(exp => {
+            const cat = exp.category || 'Other';
+            expenseCategories[cat] = (expenseCategories[cat] || 0) + (exp.amount || 0);
+            totalExpense += (exp.amount || 0);
+        });
 
         filteredSales.forEach(sale => {
-            totalRevenue += sale.total;
+            grossRevenue += sale.total;
             totalTax += (parseFloat(sale.taxAmount) || 0);
+            totalDeliveryFee += (parseFloat(sale.deliveryFee) || 0);
+            totalDiscount += (parseFloat(sale.discount) || 0);
 
             sale.items.forEach(item => {
                 const cost = item.cost || 0;
                 totalCost += cost * item.quantity;
-                totalDiscount += (item.discount || 0) * item.quantity;
             });
         });
 
-        // Net Profit = (Total Revenue - Total Tax) - Total Cost
-        // Because Tax is not our income
-        const netProfit = (totalRevenue - totalTax) - totalCost;
-        const netRevenue = totalRevenue - totalTax;
-        const margin = netRevenue > 0 ? (netProfit / netRevenue) * 100 : 0;
+        // Professional Income Statement Logic
+        // Net Revenue = Gross Sales - Discounts (Note: sale.total is usually Net of Item discounts but before Bill discount in this app's logic)
+        // Adjusting based on DB structure: sale.total is the final amount paid.
+        const netSales = grossRevenue; // This is actually the "Collected Revenue"
+        const grossProfit = netSales - totalCost;
+        const operatingIncome = grossProfit - totalExpense;
+        const netProfit = operatingIncome - totalTax - totalDeliveryFee;
+        const margin = netSales > 0 ? (netProfit / netSales) * 100 : 0;
 
-        return { totalRevenue, totalCost, totalDiscount, totalTax, netProfit, margin, netRevenue };
-    }, [filteredSales]);
+        return {
+            grossRevenue,
+            totalCost,
+            totalDiscount,
+            totalTax,
+            totalDeliveryFee,
+            netProfit,
+            margin,
+            netSales,
+            grossProfit,
+            totalExpense,
+            expenseCategories,
+            operatingIncome
+        };
+    }, [filteredSales, filteredExpenses]);
 
     const chartData = useMemo(() => {
         const dataMap = {};
@@ -128,15 +189,31 @@ const PnL = () => {
 
             let saleCost = 0;
             sale.items.forEach(i => saleCost += (i.cost || 0) * i.quantity);
-            const saleTax = (parseFloat(sale.taxAmount) || 0);
-
+            const saleTax = (parseFloat(sale.taxAmount) || 0); // Define saleTax here
             dataMap[key].Revenue += sale.total;
             dataMap[key].Cost += saleCost;
-            dataMap[key].Profit += (sale.total - saleTax - saleCost);
+            // Sales profit before expenses
+            dataMap[key].Profit += (sale.total - saleTax - (parseFloat(sale.deliveryFee) || 0) - saleCost);
         });
 
+        // Add expenses to chart data
+        filteredExpenses.forEach(exp => {
+            let key = '';
+            const date = new Date(exp.timestamp);
+            if (filterType === 'date') key = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            else if (filterType === 'month') key = date.getDate().toString();
+            else if (filterType === 'year') key = date.toLocaleString('default', { month: 'short' });
+            else key = date.toLocaleDateString();
+
+            if (!dataMap[key]) {
+                dataMap[key] = { name: key, Revenue: 0, Cost: 0, Profit: 0 };
+            }
+            dataMap[key].Profit -= exp.amount;
+        });
+
+        // Sort dataMap keys chronologically if needed (optional but good)
         return Object.values(dataMap);
-    }, [filteredSales, filterType]);
+    }, [filteredSales, filteredExpenses, filterType]);
 
     const getExportFilename = (extension) => {
         let suffix = '';
@@ -150,20 +227,45 @@ const PnL = () => {
     };
 
     const exportToExcel = () => {
-        const ws = XLSX.utils.json_to_sheet(filteredSales.map(sale => {
+        // Create Summary Data
+        const summaryData = [
+            { [t('incomeStatement')]: '--- FINANCIAL SUMMARY ---' },
+            { [t('incomeStatement')]: t('grossRevenue'), Value: metrics.grossRevenue },
+            { [t('incomeStatement')]: t('totalDiscounts'), Value: -metrics.totalDiscount },
+            { [t('incomeStatement')]: t('netSales'), Value: metrics.netSales },
+            { [t('incomeStatement')]: t('cogs'), Value: -metrics.totalCost },
+            { [t('incomeStatement')]: t('grossProfit'), Value: metrics.grossProfit },
+            { [t('incomeStatement')]: '--- OPERATING EXPENSES ---' },
+            ...Object.entries(metrics.expenseCategories).map(([cat, amt]) => ({ [t('incomeStatement')]: cat, Value: amt })),
+            { [t('incomeStatement')]: t('totalOperatingExpenses'), Value: -metrics.totalExpense },
+            { [t('incomeStatement')]: '--- TAX & LOGISTICS ---' },
+            { [t('incomeStatement')]: t('vat'), Value: metrics.totalTax },
+            { [t('incomeStatement')]: t('deliveryFee'), Value: metrics.totalDeliveryFee },
+            { [t('incomeStatement')]: '------------------------' },
+            { [t('incomeStatement')]: t('netProfit'), Value: metrics.netProfit },
+            { [t('incomeStatement')]: t('netMargin'), Value: `${metrics.margin.toFixed(1)}%` },
+            {}, // Spacer
+            { [t('incomeStatement')]: '--- DETAILED TRANSACTIONS ---' }
+        ];
+
+        const saleData = filteredSales.map(sale => {
             let saleCost = 0;
             sale.items.forEach(i => saleCost += (i.cost || 0) * i.quantity);
             const saleTax = (parseFloat(sale.taxAmount) || 0);
             return {
-                Date: new Date(sale.timestamp).toLocaleDateString(),
-                Time: new Date(sale.timestamp).toLocaleTimeString(),
-                'Gross Revenue': sale.total,
-                'Tax (VAT)': saleTax,
-                Cost: saleCost,
-                Profit: (sale.total - saleTax) - saleCost,
-                Items: sale.items.map(i => `${i.name} (x${i.quantity})`).join(', ')
+                [t('date')]: new Date(sale.timestamp).toLocaleDateString(),
+                [t('orderId')]: `#${new Date(sale.timestamp).getTime().toString().slice(-6)}`,
+                [t('grossRevenue')]: sale.total,
+                [t('deliveryFee')]: (parseFloat(sale.deliveryFee) || 0),
+                [t('vat')]: saleTax,
+                [t('cost')]: saleCost,
+                [t('profit')]: (sale.total - (parseFloat(sale.deliveryFee) || 0) - saleTax) - saleCost,
+                [t('items')]: sale.items.map(i => `${i.name} (x${i.quantity})`).join(', ')
             };
-        }));
+        });
+
+        const fullData = [...summaryData, ...saleData];
+        const ws = XLSX.utils.json_to_sheet(fullData);
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, "PnL Report");
         XLSX.writeFile(wb, getExportFilename('xlsx'));
@@ -192,6 +294,7 @@ const PnL = () => {
         const tableColumn = [
             safeT('date', 'Date'),
             safeT('grossRevenue', 'Gross'),
+            safeT('deliveryFee', 'Delivery'),
             safeT('vat', 'Tax'),
             safeT('cost', 'Cost'),
             safeT('profit', 'Profit'),
@@ -201,13 +304,14 @@ const PnL = () => {
             let saleCost = 0;
             sale.items.forEach(i => saleCost += (i.cost || 0) * i.quantity);
             const saleTax = (parseFloat(sale.taxAmount) || 0);
-            const profit = (sale.total - saleTax) - saleCost;
-            const netRev = sale.total - saleTax;
+            const profit = (sale.total - (parseFloat(sale.deliveryFee) || 0) - saleTax) - saleCost;
+            const netRev = sale.total - (parseFloat(sale.deliveryFee) || 0) - saleTax;
             const margin = netRev > 0 ? (profit / netRev) * 100 : 0;
 
             return [
                 new Date(sale.timestamp).toLocaleDateString(),
                 sale.total.toFixed(2),
+                (parseFloat(sale.deliveryFee) || 0).toFixed(2),
                 saleTax.toFixed(2),
                 saleCost.toFixed(2),
                 profit.toFixed(2),
@@ -218,7 +322,8 @@ const PnL = () => {
         // Add Summary Row
         tableRows.push([
             safeT('total', 'TOTAL'),
-            metrics.totalRevenue.toFixed(2),
+            metrics.grossRevenue.toFixed(2),
+            metrics.totalDeliveryFee.toFixed(2),
             metrics.totalTax.toFixed(2),
             metrics.totalCost.toFixed(2),
             metrics.netProfit.toFixed(2),
@@ -226,9 +331,36 @@ const PnL = () => {
         ]);
 
         autoTable(doc, {
+            body: [
+                [{ content: safeT('incomeStatement', 'Income Statement'), colSpan: 2, styles: { halign: 'center', fillColor: [59, 130, 246], textColor: 255, fontStyle: 'bold' } }],
+                [safeT('grossRevenue', 'Gross Sales'), metrics.grossRevenue.toFixed(2)],
+                [{ content: `${safeT('totalDiscounts', 'Discounts')}: (${metrics.totalDiscount.toFixed(2)})`, colSpan: 2, styles: { textColor: [220, 38, 38] } }],
+                [{ content: safeT('netSales', 'Net Sales'), styles: { fontStyle: 'bold' } }, { content: metrics.netSales.toFixed(2), styles: { fontStyle: 'bold', textColor: [79, 70, 229] } }],
+                [safeT('cogs', 'Cost of Goods (COGS)'), `(${metrics.totalCost.toFixed(2)})`],
+                [{ content: safeT('grossProfit', 'Gross Profit'), styles: { fontStyle: 'bold' } }, { content: metrics.grossProfit.toFixed(2), styles: { fontStyle: 'bold', textColor: [37, 99, 235] } }],
+                [{ content: safeT('operatingExpenses', 'Operating Expenses'), colSpan: 2, styles: { fillColor: [243, 244, 246], fontStyle: 'bold' } }],
+                ...Object.entries(metrics.expenseCategories).map(([cat, amt]) => [cat, amt.toFixed(2)]),
+                [{ content: safeT('totalOperatingExpenses', 'Total Expenses'), styles: { fontStyle: 'bold' } }, { content: `(${metrics.totalExpense.toFixed(2)})`, styles: { fontStyle: 'bold', textColor: [220, 38, 38] } }],
+                [safeT('vat', 'VAT / Tax'), metrics.totalTax.toFixed(2)],
+                [safeT('deliveryFees', 'Delivery Fees'), metrics.totalDeliveryFee.toFixed(2)],
+                [{ content: safeT('netProfit', 'NET PROFIT'), styles: { fillColor: [22, 163, 74], textColor: 255, fontStyle: 'bold', fontSize: 12 } }, { content: metrics.netProfit.toFixed(2), styles: { fillColor: [22, 163, 74], textColor: 255, fontStyle: 'bold', fontSize: 12 } }]
+            ],
+            startY: 35,
+            theme: 'grid',
+            styles: { fontSize: 9, cellPadding: 2 },
+            columnStyles: { 1: { halign: 'right' } }
+        });
+
+        // Detailed Transactions Table
+        doc.setFontSize(12);
+        doc.text(safeT('recentTransactions', 'Detailed Transactions'), 14, doc.lastAutoTable.finalY + 15);
+
+        autoTable(doc, {
             head: [tableColumn],
             body: tableRows,
-            startY: 35, // Adjusted for filter text
+            startY: doc.lastAutoTable.finalY + 20,
+            theme: 'striped',
+            styles: { fontSize: 8 }
         });
 
         doc.save(getExportFilename('pdf'));
@@ -291,131 +423,107 @@ const PnL = () => {
                 </div>
             </div>
 
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 rounded-full bg-blue-50 text-blue-600 flex-shrink-0">
-                        <LkrIcon size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('grossRevenue')}</p>
-                        <h3 className={`font-bold text-gray-800 transition-all break-all ${getDynamicFontSize(formatCurrency(metrics.totalRevenue))}`}>
-                            {formatCurrency(metrics.totalRevenue)}
-                        </h3>
+            {/* Structured Income Statement */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 space-y-6">
+                    <h3 className="text-xl font-black text-gray-800 border-b pb-4 flex items-center gap-2">
+                        <FileText className="text-blue-600" />
+                        {t('incomeStatement')}
+                    </h3>
+
+                    <div className="space-y-4">
+                        {/* Revenue Section */}
+                        <div className="space-y-2">
+                            <p className="text-xs font-black text-gray-400 uppercase tracking-widest">{t('revenue')}</p>
+                            <div className="flex justify-between items-center py-1">
+                                <span className="text-gray-600 font-medium">{t('grossRevenue')}</span>
+                                <span className="font-bold text-gray-800">{formatCurrency(metrics.grossRevenue)}</span>
+                            </div>
+                            <div className="flex justify-between items-center py-1 text-red-500">
+                                <span className="font-medium">{t('totalDiscounts')}</span>
+                                <span className="font-bold">({formatCurrency(metrics.totalDiscount)})</span>
+                            </div>
+                            <div className="flex justify-between items-center py-2 border-t border-gray-50 font-black text-indigo-600">
+                                <span className="uppercase tracking-tighter text-sm">{t('netSales')}</span>
+                                <span>{formatCurrency(metrics.netSales)}</span>
+                            </div>
+                        </div>
+
+                        {/* Cost of Sales Section */}
+                        <div className="space-y-2 pt-2">
+                            <p className="text-xs font-black text-gray-400 uppercase tracking-widest">{t('cost')}</p>
+                            <div className="flex justify-between items-center py-1 text-orange-600">
+                                <span className="font-medium">{t('cogs')}</span>
+                                <span className="font-bold">({formatCurrency(metrics.totalCost)})</span>
+                            </div>
+                            <div className="flex justify-between items-center py-2 border-t border-gray-50 font-black text-blue-600">
+                                <span className="uppercase tracking-tighter text-sm">{t('grossProfit')}</span>
+                                <span>{formatCurrency(metrics.grossProfit)}</span>
+                            </div>
+                        </div>
+
+                        {/* Operating Expenses Section */}
+                        <div className="space-y-2 pt-2">
+                            <p className="text-xs font-black text-gray-400 uppercase tracking-widest">{t('operatingExpenses')}</p>
+                            {Object.entries(metrics.expenseCategories).map(([cat, amount]) => (
+                                <div key={cat} className="flex justify-between items-center py-1">
+                                    <span className="text-gray-500 text-sm">{cat}</span>
+                                    <span className="font-semibold text-gray-700">{formatCurrency(amount)}</span>
+                                </div>
+                            ))}
+                            <div className="flex justify-between items-center py-2 border-t border-gray-50 font-black text-red-600">
+                                <span className="uppercase tracking-tighter text-sm">{t('totalOperatingExpenses')}</span>
+                                <span>({formatCurrency(metrics.totalExpense)})</span>
+                            </div>
+                        </div>
+
+                        {/* Net Profit Section */}
+                        <div className="space-y-2 pt-4 border-t-2 border-dashed border-gray-100">
+                            <div className="flex justify-between items-center py-1 text-gray-500">
+                                <span className="text-sm font-medium">{t('vat')}</span>
+                                <span className="font-semibold">{formatCurrency(metrics.totalTax)}</span>
+                            </div>
+                            <div className="flex justify-between items-center py-1 text-gray-500">
+                                <span className="text-sm font-medium">{t('deliveryFees')}</span>
+                                <span className="font-semibold">{formatCurrency(metrics.totalDeliveryFee)}</span>
+                            </div>
+                            <div className={`flex justify-between items-center p-4 rounded-2xl mt-4 ${metrics.netProfit >= 0 ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                                <div>
+                                    <p className="text-xs font-black uppercase tracking-widest opacity-70">{t('netProfit')}</p>
+                                    <p className="text-2xl font-black">{formatCurrency(metrics.netProfit)}</p>
+                                </div>
+                                <div className="text-right">
+                                    <p className="text-xs font-black uppercase tracking-widest opacity-70">{t('netMargin')}</p>
+                                    <p className="text-xl font-black">{metrics.margin.toFixed(1)}%</p>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 rounded-full bg-red-50 text-red-600 flex-shrink-0">
-                        <AlertTriangle size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('totalVat')}</p>
-                        <h3 className={`font-bold text-red-600 transition-all break-all ${getDynamicFontSize(formatCurrency(metrics.totalTax))}`}>
-                            {formatCurrency(metrics.totalTax)}
-                        </h3>
-                    </div>
-                </div>
-
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 rounded-full bg-indigo-50 text-indigo-600 flex-shrink-0">
-                        <TrendingUp size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('netRevenue')}</p>
-                        <h3 className={`font-bold text-indigo-600 transition-all break-all ${getDynamicFontSize(formatCurrency(metrics.netRevenue))}`}>
-                            {formatCurrency(metrics.netRevenue)}
-                        </h3>
-                    </div>
-                </div>
-
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 rounded-full bg-orange-50 text-orange-600 flex-shrink-0">
-                        <TrendingDown size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('totalCost')}</p>
-                        <h3 className={`font-bold text-gray-800 transition-all break-all ${getDynamicFontSize(formatCurrency(metrics.totalCost))}`}>
-                            {formatCurrency(metrics.totalCost)}
-                        </h3>
+                {/* Performance Chart Card */}
+                <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 flex flex-col">
+                    <h3 className="text-xl font-black text-gray-800 border-b pb-4 flex items-center gap-2 mb-6">
+                        <BarChart2 className="text-purple-600" />
+                        Performance Trend
+                    </h3>
+                    <div className="flex-1 min-h-[300px]">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={chartData} margin={{ top: 20, right: 30, left: 10, bottom: 5 }}>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+                                <XAxis dataKey="name" stroke="#9ca3af" tick={{ fontSize: 10 }} />
+                                <YAxis stroke="#9ca3af" tickFormatter={(val) => formatCompactCurrency(val)} tick={{ fontSize: 10 }} />
+                                <Tooltip
+                                    contentStyle={{ borderRadius: '1rem', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                                    formatter={(value) => [formatCurrency(value)]}
+                                />
+                                <Legend wrapperStyle={{ paddingTop: '20px', fontSize: '12px', fontWeight: 'bold' }} />
+                                <Line type="monotone" dataKey="Revenue" stroke="#3b82f6" strokeWidth={4} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                                <Line type="monotone" dataKey="Profit" stroke="#10b981" strokeWidth={4} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                            </LineChart>
+                        </ResponsiveContainer>
                     </div>
                 </div>
-
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 rounded-full bg-purple-50 text-purple-600 flex-shrink-0">
-                        <TrendingDown size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('totalDiscounts')}</p>
-                        <h3 className={`font-bold text-gray-800 transition-all break-all ${getDynamicFontSize(formatCurrency(metrics.totalDiscount))}`}>
-                            {formatCurrency(metrics.totalDiscount)}
-                        </h3>
-                    </div>
-                </div>
-
-                <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4 group ring-2 ring-green-100">
-                    <div className={`p-4 rounded-full flex-shrink-0 ${metrics.netProfit >= 0 ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}`}>
-                        <TrendingUp size={24} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-sm text-gray-500 font-medium truncate">{t('netProfit')}</p>
-                        <h3 className={`font-bold transition-all break-all ${metrics.netProfit >= 0 ? 'text-green-600' : 'text-red-600'} ${getDynamicFontSize(formatCurrency(metrics.netProfit))}`}>
-                            {formatCurrency(metrics.netProfit)}
-                        </h3>
-                        <p className="text-xs text-gray-400 font-semibold tracking-wider">MARGIN: {metrics.margin.toFixed(1)}%</p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Charts */}
-            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 h-[400px]">
-                <h3 className="text-lg font-bold text-gray-800 mb-4">{t('performanceOverview')}</h3>
-                <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e5e7eb" />
-                        <XAxis
-                            dataKey="name"
-                            stroke="#6b7280"
-                            tick={{ fill: '#6b7280' }}
-                        />
-                        <YAxis
-                            stroke="#6b7280"
-                            tick={{ fill: '#6b7280' }}
-                        />
-                        <Tooltip
-                            contentStyle={{
-                                backgroundColor: 'white',
-                                border: '1px solid #e5e7eb',
-                                borderRadius: '0.5rem',
-                                boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'
-                            }}
-                        />
-                        <Legend />
-                        <Line
-                            type="monotone"
-                            dataKey="Revenue"
-                            stroke="#2563eb"
-                            strokeWidth={3}
-                            dot={{ fill: '#2563eb', strokeWidth: 2, r: 4 }}
-                            activeDot={{ r: 6 }}
-                        />
-                        <Line
-                            type="monotone"
-                            dataKey="Cost"
-                            stroke="#f97316"
-                            strokeWidth={2}
-                            dot={{ fill: '#f97316', strokeWidth: 2, r: 4 }}
-                        />
-                        <Line
-                            type="monotone"
-                            dataKey="Profit"
-                            stroke="#22c55e"
-                            strokeWidth={3}
-                            dot={{ fill: '#22c55e', strokeWidth: 2, r: 4 }}
-                            activeDot={{ r: 6 }}
-                        />
-                    </LineChart>
-                </ResponsiveContainer>
             </div>
 
             {/* Detailed Table */}
@@ -427,6 +535,7 @@ const PnL = () => {
                                 <th className="p-4 text-gray-600">{t('date')}</th>
                                 <th className="p-4 text-gray-600">{t('orderId')}</th>
                                 <th className="p-4 text-right text-gray-600">{t('grossRevenue')}</th>
+                                <th className="p-4 text-right text-gray-600">{t('deliveryFee')}</th>
                                 <th className="p-4 text-right text-gray-600">{t('vat')}</th>
                                 <th className="p-4 text-right text-gray-600">{t('cost')}</th>
                                 <th className="p-4 text-right text-gray-600">{t('profit')}</th>
@@ -443,10 +552,11 @@ const PnL = () => {
                                         <td className="p-4 text-gray-600">{new Date(sale.timestamp).toLocaleDateString()}</td>
                                         <td className="p-4 font-mono text-sm text-gray-500">#{new Date(sale.timestamp).getTime().toString().slice(-6)}</td>
                                         <td className="p-4 text-right font-medium text-blue-600">{formatCurrency(sale.total)}</td>
+                                        <td className="p-4 text-right text-orange-600">{formatCurrency(sale.deliveryFee || 0)}</td>
                                         <td className="p-4 text-right text-red-500">{formatCurrency(saleTax)}</td>
-                                        <td className="p-4 text-right text-orange-600">{formatCurrency(saleCost)}</td>
-                                        <td className={`p-4 text-right font-bold ${profit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                                            {formatCurrency(profit)}
+                                        <td className="p-4 text-right text-gray-600">{formatCurrency(saleCost)}</td>
+                                        <td className={`p-4 text-right font-bold ${profit - (sale.deliveryFee || 0) >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                            {formatCurrency(profit - (sale.deliveryFee || 0))}
                                         </td>
                                     </tr>
                                 );
