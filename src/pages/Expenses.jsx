@@ -1,7 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { Plus, Trash2, Briefcase, Calendar, DollarSign, Tag, TrendingDown, Search, Filter, X, Save, FileText, Upload, AlertCircle, CheckCircle2, Clock, ChevronDown, Pencil } from 'lucide-react';
-import { formatCurrency, formatCompactCurrency } from '../utils/formatters';
+import { Plus, Trash2, Briefcase, Calendar, Tag, TrendingDown, Search, Filter, X, Save, FileText, Upload, AlertCircle, CheckCircle2, Clock, ChevronDown, Pencil, Home, Zap, Users, Megaphone } from 'lucide-react';
+import { formatCurrency, formatCompactCurrency, getDynamicFontSize } from '../utils/formatters';
+
+const ExpenseStatCard = ({ title, value, icon, color }) => {
+    const formattedValue = formatCompactCurrency(value);
+
+    return (
+        <div className="bg-white p-3.5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-3 hover:shadow-md transition-shadow group overflow-hidden">
+            <div className={`p-2 rounded-lg flex-shrink-0 ${color} group-hover:scale-105 transition-transform`}>
+                {React.cloneElement(icon, { size: 18 })}
+            </div>
+            <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-gray-400 uppercase tracking-wider truncate">{title}</p>
+                <div className="flex items-baseline gap-1 mt-0.5">
+                    <h3 className="text-lg font-black text-gray-800 transition-all whitespace-nowrap overflow-hidden text-ellipsis leading-tight">
+                        {formattedValue}
+                    </h3>
+                </div>
+            </div>
+        </div>
+    );
+};
 
 const Expenses = () => {
     const { t } = useLanguage();
@@ -19,6 +39,7 @@ const Expenses = () => {
     const [endDate, setEndDate] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('Other');
     const [selectedType, setSelectedType] = useState('daily');
+    const [showUnpaidOnly, setShowUnpaidOnly] = useState(false);
 
     const vendors = ['CEB', 'LECO', 'DIALOG', 'MOBITEL', 'FACEBOOK ADDS'];
     const paymentMethods = ['cash', 'card', 'bankTransfer', 'cheque'];
@@ -134,7 +155,7 @@ const Expenses = () => {
 
     useEffect(() => {
         applyFilters();
-    }, [allExpenses, filterType, selectedDate, selectedMonth, selectedYear, startDate, endDate, selectedCategory, selectedType, searchTerm]);
+    }, [allExpenses, filterType, selectedDate, selectedMonth, selectedYear, startDate, endDate, selectedCategory, selectedType, searchTerm, showUnpaidOnly]);
 
     const loadExpenses = async () => {
         try {
@@ -151,6 +172,11 @@ const Expenses = () => {
 
     const applyFilters = () => {
         let results = [...allExpenses];
+
+        // 0. Filter Unpaid Only
+        if (showUnpaidOnly) {
+            results = results.filter(exp => exp.paymentStatus === 'unpaid');
+        }
 
         // 1. Text Search (Description)
         if (searchTerm) {
@@ -289,6 +315,25 @@ const Expenses = () => {
 
     const totalAmount = filteredExpenses.reduce((sum, exp) => sum + exp.amount, 0);
 
+    const categoryTotals = useMemo(() => {
+        const totals = {
+            Rent: 0,
+            Utilities: 0,
+            Salaries: 0,
+            Marketing: 0,
+            Other: 0
+        };
+        filteredExpenses.forEach(exp => {
+            const cat = exp.category || 'Other';
+            if (totals[cat] !== undefined) {
+                totals[cat] += exp.amount;
+            } else {
+                totals['Other'] += exp.amount;
+            }
+        });
+        return totals;
+    }, [filteredExpenses]);
+
     return (
         <div className="p-6 space-y-6 h-full flex flex-col overflow-hidden">
             <div className="flex justify-between items-center">
@@ -308,17 +353,44 @@ const Expenses = () => {
                 </button>
             </div>
 
-            {/* Total Expense Card */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4 group">
-                    <div className="p-4 bg-red-100 rounded-2xl text-red-600 group-hover:scale-110 transition-transform">
-                        <TrendingDown size={32} />
-                    </div>
-                    <div>
-                        <p className="text-sm font-semibold text-gray-500 uppercase tracking-wider">{t('totalExpenses')}</p>
-                        <h2 className="text-3xl font-black text-gray-800">{formatCompactCurrency(totalAmount)}</h2>
-                    </div>
-                </div>
+            {/* Expense Summary Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 shrink-0">
+                <ExpenseStatCard
+                    title={t('totalExpenses')}
+                    value={totalAmount}
+                    icon={<TrendingDown size={24} />}
+                    color="bg-red-50 text-red-600"
+                />
+                <ExpenseStatCard
+                    title={t('rent')}
+                    value={categoryTotals.Rent}
+                    icon={<Home size={24} />}
+                    color="bg-blue-50 text-blue-600"
+                />
+                <ExpenseStatCard
+                    title={t('utilities')}
+                    value={categoryTotals.Utilities}
+                    icon={<Zap size={24} />}
+                    color="bg-amber-50 text-amber-600"
+                />
+                <ExpenseStatCard
+                    title={t('salaries')}
+                    value={categoryTotals.Salaries}
+                    icon={<Users size={24} />}
+                    color="bg-green-50 text-green-600"
+                />
+                <ExpenseStatCard
+                    title={t('marketing')}
+                    value={categoryTotals.Marketing}
+                    icon={<Megaphone size={24} />}
+                    color="bg-purple-50 text-purple-600"
+                />
+                <ExpenseStatCard
+                    title={t('other')}
+                    value={categoryTotals.Other}
+                    icon={<Tag size={24} />}
+                    color="bg-gray-50 text-gray-600"
+                />
             </div>
 
             {/* Filter Bar */}
@@ -350,6 +422,19 @@ const Expenses = () => {
                         <option value="type">{t('byType')}</option>
                     </select>
                 </div>
+
+                <button
+                    type="button"
+                    onClick={() => setShowUnpaidOnly(!showUnpaidOnly)}
+                    className={`px-4 py-2.5 rounded-xl font-bold text-xs transition-all flex items-center gap-2 border-2 ${
+                        showUnpaidOnly 
+                            ? 'bg-red-50 text-red-600 border-red-200 hover:bg-red-100 shadow-sm' 
+                            : 'bg-gray-50 text-gray-500 border-transparent hover:bg-gray-100'
+                    }`}
+                >
+                    <AlertCircle size={16} />
+                    Unpaid Only ({allExpenses.filter(e => e.paymentStatus === 'unpaid').length})
+                </button>
 
                 {filterType === 'category' && (
                     <select
@@ -481,7 +566,6 @@ const Expenses = () => {
                                         </td>
                                         <td className="p-4">
                                             <div className="flex items-center gap-2 text-sm text-gray-600 font-medium capitalize">
-                                                {expense.paymentMethod === 'cash' && <DollarSign size={14} className="text-green-500" />}
                                                 {t(expense.paymentMethod || 'cash')}
                                             </div>
                                         </td>

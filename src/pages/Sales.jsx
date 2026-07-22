@@ -401,34 +401,6 @@ const Sales = () => {
                             {filteredSales.length} {t('totalOrders')}
                         </div>
                     </div>
-
-                    {/* Export Buttons */}
-                    <div className="flex gap-2">
-                        <button
-                            onClick={exportToCSV}
-                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                            title="Export CSV"
-                        >
-                            <FileText size={16} className="text-green-600" />
-                            CSV
-                        </button>
-                        <button
-                            onClick={exportToExcel}
-                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                            title="Export Excel"
-                        >
-                            <FileSpreadsheet size={16} className="text-green-600" />
-                            Excel
-                        </button>
-                        <button
-                            onClick={exportToPDF}
-                            className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                            title="Export PDF"
-                        >
-                            <Download size={16} className="text-red-600" />
-                            PDF
-                        </button>
-                    </div>
                 </div>
 
                 {/* Tabs */}

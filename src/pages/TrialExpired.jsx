@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import * as db from '../services/db';
 import { ShieldCheck, MessageCircle, Lock, Calendar } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -11,13 +12,13 @@ const TrialExpired = ({ onActivationSuccess }) => {
     const [feedback, setFeedback] = useState('');
 
     useEffect(() => {
-        const fetchId = async () => {
+        const fetchSystemId = async () => {
             try {
-                const res = await window.api.getSystemID();
-                setSystemId(res.systemId);
-            } catch (e) { }
+                const res = await db.getSystemID();
+                setSystemId(res.systemId || '');
+            } catch (err) { }
         };
-        fetchId();
+        fetchSystemId();
     }, []);
 
     const handleActivate = async () => {
@@ -25,7 +26,7 @@ const TrialExpired = ({ onActivationSuccess }) => {
         setLoading(true);
         setError('');
         try {
-            const res = await window.api.activateLicense(activationKey);
+            const res = await db.activateLicense(activationKey);
             if (res.success) {
                 onActivationSuccess();
             } else {
@@ -40,7 +41,7 @@ const TrialExpired = ({ onActivationSuccess }) => {
 
     const handleSendFeedback = () => {
         if (!feedback.trim()) return;
-        const url = `https://wa.me/94752700347?text=${encodeURIComponent(feedback)}`;
+        const url = `https://wa.me/94763775923?text=${encodeURIComponent(feedback)}`;
         window.open(url, '_blank');
         setFeedback('');
     };
@@ -69,7 +70,7 @@ const TrialExpired = ({ onActivationSuccess }) => {
 
                         <div className="space-y-6">
                             <a
-                                href={`https://wa.me/94752700347?text=${encodeURIComponent(
+                                href={`https://wa.me/94763775923?text=${encodeURIComponent(
                                     `Hello SmartBIZ! My trial period is over. I want to buy a lifetime license key. 
 My System ID is: ${systemId}`
                                 )}`}

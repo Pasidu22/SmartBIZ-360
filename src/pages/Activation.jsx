@@ -146,7 +146,7 @@ const Activation = ({ onActivationSuccess }) => {
 
                 <div className="mt-8 pt-6 border-t border-gray-800 text-center space-y-4">
                     <a
-                        href={`https://wa.me/94752700347?text=${encodeURIComponent(
+                        href={`https://wa.me/94763775923?text=${encodeURIComponent(
                             `Hello SmartBIZ! I want to buy a lifetime license key. 
 My System ID is: ${systemId}`
                         )}`}

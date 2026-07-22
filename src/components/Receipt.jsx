@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import defaultLogo from '../assets/smartbiz_logo.png';
 import { formatCurrency } from '../utils/formatters';
 
-const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxAmount, taxRate, deliveryFee, customer, paymentMethod, date, orderId, className = '' }) => {
+const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxAmount, taxRate, deliveryFee, customer, paymentMethod, date, orderId, className = '', cashReceived = 0, changeAmount = 0 }) => {
     const { t } = useLanguage();
     const { businessProfile } = useAuth();
 
@@ -12,6 +12,8 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
     const address = businessProfile?.address || 'Sri Lanka';
     const phone1 = businessProfile?.phone1 || '+94 xxx xxx xxx';
     const phone2 = businessProfile?.phone2;
+    const email = businessProfile?.email;
+    const br = businessProfile?.br;
     const logo = businessProfile?.logo || defaultLogo;
 
     // Use props safely with fallbacks
@@ -37,6 +39,8 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                 <p className="text-xs break-words px-4 leading-tight">{address}</p>
                 <div className="flex flex-col items-center justify-center text-xs mt-1">
                     <p>Tel: {phone1} {phone2 ? `/ ${phone2}` : ''}</p>
+                    {email && <p>{email}</p>}
+                    {br && <p>{t('businessRegistration') || 'BR'}: {br}</p>}
                 </div>
             </div>
 
@@ -54,43 +58,47 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                 <div className="mb-2 text-xs border border-gray-400 p-1 rounded">
                     <div className="font-bold border-b border-gray-300 mb-1 pb-0.5">{t('customerDetails') || 'Customer Details'}:</div>
                     <div className="font-bold">{customer.name}</div>
-                    <div>{customer.phone}</div>
-                    <div className="break-words leading-tight mt-0.5">{customer.address}</div>
+                    {customer.phone && <div>{customer.phone}</div>}
+                    {customer.address && <div className="break-words leading-tight mt-0.5">{customer.address}</div>}
                 </div>
             )}
-
             <div className="border-b border-black mb-2"></div>
 
-            <table className="w-full text-left mb-2 text-xs">
+            {/* Items List - Standardized table layout to keep on 1 line and wrap overflow items */}
+            <table className="w-full text-left mb-2 text-[11px] table-fixed border-collapse">
                 <thead>
-                    <tr>
-                        <th className="w-5/12">{t('items') || 'Item'}</th>
-                        <th className="w-2/12 text-center">{t('qty') || 'Qty'}</th>
-                        <th className="w-2/12 text-right">{t('price') || 'Price'}</th>
-                        <th className="w-3/12 text-right">{t('total') || 'Total'}</th>
+                    <tr className="border-b border-black font-bold">
+                        <th className="w-[35%] pb-1">{t('items') || 'Item'}</th>
+                        <th className="w-[15%] pb-1 text-center">{t('qty') || 'Qty'}</th>
+                        <th className="w-[25%] pb-1 text-right">{t('price') || 'Price'}</th>
+                        <th className="w-[25%] pb-1 text-right">{t('total') || 'Total'}</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-gray-100/50">
                     {cart.map((item, index) => {
                         const itemDiscount = (item.discount || 0) * item.quantity;
                         const itemTotal = (item.price * item.quantity) - itemDiscount;
                         return (
-                            <tr key={index}>
-                                <td className="truncate">
+                            <tr key={index} className="align-top">
+                                <td className="py-1 break-words whitespace-normal font-bold text-gray-950 pr-1">
                                     {item.name}
                                 </td>
-                                <td className="text-center align-top">{item.quantity} {t(item.unit || 'units')}</td>
-                                <td className="text-right align-top">{formatCurrency(item.price - (item.discount || 0), '')}</td>
-                                <td className="text-right align-top">{formatCurrency(itemTotal, '')}</td>
+                                <td className="py-1 text-center font-mono text-gray-700 whitespace-nowrap">
+                                    {item.quantity} <span className="text-[10px] text-gray-500 font-sans">{t(item.unit || 'units')}</span>
+                                </td>
+                                <td className="py-1 text-right font-mono text-gray-700 whitespace-nowrap">
+                                    {formatCurrency(item.price - (item.discount || 0), '')}
+                                </td>
+                                <td className="py-1 text-right font-bold text-gray-950 font-mono break-words whitespace-nowrap">
+                                    {formatCurrency(itemTotal, '')}
+                                </td>
                             </tr>
                         );
                     })}
                 </tbody>
             </table>
 
-            <div className="border-b border-black mb-2"></div>
-
-            <div className="space-y-1 text-xs">
+            <div className="border-b border-black mb-2"></div>            <div className="space-y-1 text-xs">
                 <div className="flex justify-between font-bold">
                     <span>{t('subtotal') || 'Subtotal'}</span>
                     <span>{formatCurrency(safeSubtotal - itemTotalDiscount)}</span>
@@ -121,6 +129,19 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                 <span>{t('total') || 'TOTAL'}</span>
                 <span>{formatCurrency(safeTotal)}</span>
             </div>
+
+            {paymentMethod === 'cash' && (
+                <div className="space-y-1 text-xs border-t border-dashed border-black pt-2 mt-2">
+                    <div className="flex justify-between">
+                        <span>{t('cashReceived') || 'Cash Received'}</span>
+                        <span>{formatCurrency(cashReceived || 0)}</span>
+                    </div>
+                    <div className="flex justify-between font-bold">
+                        <span>{t('change') || 'Change / Balance'}</span>
+                        <span>{formatCurrency(changeAmount || 0)}</span>
+                    </div>
+                </div>
+            )}
 
             <div className="border-b border-black mb-4 mt-2"></div>
 

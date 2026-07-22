@@ -18,6 +18,10 @@ export const LanguageProvider = ({ children }) => {
         return translations[language][key] || key;
     };
 
+    const tEn = (key) => {
+        return translations['en'][key] || key;
+    };
+
     const toggleLanguage = () => {
         setLanguage((prev) => {
             if (prev === 'en') return 'si';
@@ -27,7 +31,7 @@ export const LanguageProvider = ({ children }) => {
     };
 
     return (
-        <LanguageContext.Provider value={{ language, setLanguage, toggleLanguage, t }}>
+        <LanguageContext.Provider value={{ language, setLanguage, toggleLanguage, t, tEn }}>
             {children}
         </LanguageContext.Provider>
     );

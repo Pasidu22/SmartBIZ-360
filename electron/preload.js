@@ -37,4 +37,8 @@ contextBridge.exposeInMainWorld('api', {
     saveAttachment: (path) => ipcRenderer.invoke('save-attachment', path),
     openAttachment: (fileName) => ipcRenderer.invoke('open-attachment', fileName),
     selectFile: () => ipcRenderer.invoke('select-file'),
+    saveFile: (options) => ipcRenderer.invoke('save-file', options),
+    copyToClipboard: (options) => ipcRenderer.invoke('copy-to-clipboard', options),
+    openExternal: (url) => ipcRenderer.invoke('open-external', url),
+    focusFix: () => ipcRenderer.invoke('focus-fix'),
 })

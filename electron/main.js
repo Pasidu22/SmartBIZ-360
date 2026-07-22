@@ -4,11 +4,16 @@ const db = require('./db')
 const os = require('os')
 const crypto = require('crypto')
 const fs = require('fs').promises
+const { shell } = require('electron')
 
 function createWindow() {
     const win = new BrowserWindow({
         width: 1200,
         height: 800,
+        title: "SmartBIZ 360",
+        icon: path.join(__dirname, '../assets/app_icon.png'),
+        backgroundColor: '#0a0f1c', // Match app theme to prevent white flicker
+        show: false, // Don't show until ready
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
@@ -16,7 +21,24 @@ function createWindow() {
         }
     })
 
+    win.once('ready-to-show', () => {
+        win.show();
+        win.focus();
+        win.maximize();
+    });
+
+    // Ensure webContents receives focus whenever Electron window gains focus
+    win.on('focus', () => {
+        if (win && !win.isDestroyed()) {
+            win.webContents.focus();
+        }
+    });
+
     const isDev = !app.isPackaged;
+
+    if (process.platform === 'win32') {
+        app.setAppUserModelId("com.smartbiz.pos");
+    }
 
     if (isDev) {
         win.loadURL('http://localhost:5173');
@@ -24,8 +46,6 @@ function createWindow() {
     } else {
         win.loadFile(path.join(__dirname, '../dist/index.html'));
     }
-
-    win.maximize(); // Auto-maximize to fit screen
 }
 
 app.whenReady().then(async () => {
@@ -56,6 +76,15 @@ app.whenReady().then(async () => {
                 console.error('Print failed:', error);
                 return { success: false, error: error.message };
             }
+        }
+    });
+
+    // Focus Fix for Electron/Chromium Native Dialogs Focus Lock
+    ipcMain.handle('focus-fix', (event) => {
+        const win = BrowserWindow.fromWebContents(event.sender);
+        if (win) {
+            win.blur();
+            win.focus();
         }
     });
 
@@ -295,6 +324,112 @@ app.whenReady().then(async () => {
             // No license found or invalid
         }
         return { authorized: false };
+    });
+
+    // File Operations
+    ipcMain.handle('save-file', async (event, { content, fileName, mimeType }) => {
+        try {
+            const ext = path.extname(fileName).toLowerCase().slice(1);
+            const { filePath } = await dialog.showSaveDialog({
+                title: 'Save File',
+                defaultPath: fileName,
+                filters: [
+                    { name: mimeType, extensions: [ext] }
+                ]
+            });
+
+            if (filePath) {
+                // Handle different content types (Buffer for PDF/Binary, String for CSV/JSON)
+                if (typeof content === 'string' && content.startsWith('data:')) {
+                    const base64Data = content.split(',')[1];
+                    await fs.writeFile(filePath, Buffer.from(base64Data, 'base64'));
+                } else if (content instanceof Uint8Array || Buffer.isBuffer(content)) {
+                    await fs.writeFile(filePath, content);
+                } else {
+                    await fs.writeFile(filePath, content, 'utf8');
+                }
+                return { success: true, path: filePath };
+            }
+            return { cancelled: true };
+        } catch (error) {
+            console.error('File save failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('copy-to-clipboard', async (event, { content, fileName }) => {
+        try {
+            const fsSync = require('fs');
+            const os = require('os');
+            // Use system temp dir which is more "public" and accessible to sandboxed apps
+            const tempDir = path.join(os.tmpdir(), 'smartbiz_exports');
+
+            if (!fsSync.existsSync(tempDir)) {
+                fsSync.mkdirSync(tempDir, { recursive: true });
+            }
+
+            // Sanitize filename and ensure .pdf extension
+            let safeFileName = fileName.replace(/[#%]/g, '_');
+            if (!safeFileName.toLowerCase().endsWith('.pdf')) {
+                safeFileName += '.pdf';
+            }
+
+            const tempPath = path.resolve(path.join(tempDir, safeFileName));
+            const winPath = path.win32.normalize(tempPath); // Ensure backslashes for Windows
+
+            // Use synchronous write to ensure file is strictly on disk
+            if (typeof content === 'string' && content.startsWith('data:')) {
+                const base64Data = content.split(',')[1];
+                fsSync.writeFileSync(winPath, Buffer.from(base64Data, 'base64'));
+            } else if (content instanceof Uint8Array || Buffer.isBuffer(content)) {
+                fsSync.writeFileSync(winPath, content);
+            } else {
+                fsSync.writeFileSync(winPath, content, 'utf8');
+            }
+
+            const { clipboard } = require('electron');
+            const { exec } = require('child_process');
+
+            // CRITICAL: On Windows, use PowerShell to copy the file to the clipboard.
+            // This ensures it has the CF_HDROP format which WhatsApp and other apps require.
+            if (process.platform === 'win32') {
+                const escapedPath = winPath.replace(/'/g, "''");
+                const command = `powershell -Command "Set-Clipboard -Path '${escapedPath}'"`;
+
+                return new Promise((resolve) => {
+                    exec(command, (error) => {
+                        if (error) {
+                            console.error('PowerShell clipboard copy failed:', error);
+                            // Fallback to standard Electron copy if PowerShell fails
+                            clipboard.clear();
+                            clipboard.write({ filenames: [winPath] });
+                            resolve({ success: true, path: winPath, fallback: true });
+                        } else {
+                            console.log('PowerShell copy successful:', winPath);
+                            resolve({ success: true, path: winPath });
+                        }
+                    });
+                });
+            } else {
+                // Non-Windows fallback
+                clipboard.clear();
+                clipboard.write({ filenames: [winPath] });
+                return { success: true, path: winPath };
+            }
+        } catch (error) {
+            console.error('Copy to clipboard failed:', error);
+            return { success: false, error: error.message };
+        }
+    });
+
+    ipcMain.handle('open-external', async (event, url) => {
+        try {
+            await shell.openExternal(url);
+            return { success: true };
+        } catch (error) {
+            console.error('Open external failed:', error);
+            return { success: false, error: error.message };
+        }
     });
 
     createWindow()

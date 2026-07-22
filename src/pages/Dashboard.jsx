@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import * as db from '../services/db';
 import {
     Package, ShoppingBag, TrendingUp, TrendingDown, AlertTriangle,
     ArrowUpRight, ArrowDownRight, Clock
@@ -33,169 +34,296 @@ const StatCard = ({ title, value, subValue, icon, color, trend }) => {
 
 const Dashboard = () => {
     const { t } = useLanguage();
+    const [timeFilter, setTimeFilter] = useState('monthly'); // 'daily', 'weekly', 'monthly', 'yearly'
+    const filterRef = useRef('daily');
     const [loading, setLoading] = useState(true);
     const [stats, setStats] = useState({
-        todayRevenue: 0,
-        todayCOGS: 0,
-        todayExpenses: 0,
-        todayNetProfit: 0,
+        revenue: 0,
+        cogs: 0,
+        expenses: 0,
+        netProfit: 0,
         lowStockCount: 0
     });
+    const [allData, setAllData] = useState({ products: [], sales: [], expenses: [] });
     const [recentSales, setRecentSales] = useState([]);
     const [topProducts, setTopProducts] = useState([]);
     const [salesTrend, setSalesTrend] = useState([]);
     const [lowStockItems, setLowStockItems] = useState([]);
 
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                const products = await window.api.getProducts();
-                const sales = await window.api.getSales();
-                const expenses = await window.api.getExpenses();
+    const fetchData = async (currentFilter) => {
+        try {
+            const products = await db.getProducts();
+            const sales = await db.getSales();
+            const expenses = await db.getExpenses();
 
-                processDashboardData(products, sales, expenses);
-            } catch (error) {
-                console.error("Failed to fetch dashboard data", error);
-            } finally {
-                setLoading(false);
+            setAllData({ products, sales, expenses });
+            processDashboardData(products, sales, expenses, currentFilter || filterRef.current);
+        } catch (error) {
+            console.error("Failed to fetch dashboard data", error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        const initDashboard = async () => {
+            const savedFilter = await db.getSettings('dashboard_filter');
+            if (savedFilter) {
+                setTimeFilter(savedFilter);
+                filterRef.current = savedFilter;
+                fetchData(savedFilter);
+            } else {
+                fetchData('monthly');
             }
         };
 
-        fetchData();
+        initDashboard();
+
+        // Listen for database changes (from sync or local)
+        const handleDbChange = () => {
+            console.log("Re-fetching dashboard data due to DB change...");
+            // Pass current filter to prevent reset on re-fetch
+            fetchData();
+        };
+
+        window.addEventListener('db-change', handleDbChange);
+        return () => window.removeEventListener('db-change', handleDbChange);
     }, []);
 
-    const processDashboardData = (products, sales, expenses) => {
-        const today = new Date();
-        const currentMonth = today.toISOString().slice(0, 7);
-        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    useEffect(() => {
+        filterRef.current = timeFilter;
+        if (!loading) {
+            processDashboardData(allData.products, allData.sales, allData.expenses, timeFilter);
+            // Save preference to DB
+            db.saveSettings('dashboard_filter', timeFilter);
+        }
+    }, [timeFilter]);
 
-        // 1. KPIs (Daily focus)
-        let todayRev = 0;
-        let todayCOGS = 0;
-        let todayTax = 0;
-        let todayDeliveryFee = 0;
-        let todayExpenses = (expenses || []).filter(exp => (exp.expenseDate || exp.date) === todayStr && (!exp.type || exp.type === 'daily')).reduce((sum, exp) => sum + (exp.amount || 0), 0);
-        let monthlyExpenses = (expenses || []).filter(exp => (exp.expenseDate || exp.date || '').slice(0, 7) === currentMonth && (!exp.type || exp.type === 'daily' || exp.type === 'monthly')).reduce((sum, exp) => sum + (exp.amount || 0), 0);
+    const processDashboardData = (products, sales, expenses, filter) => {
+        const now = new Date();
+        const todayStr = now.toISOString().slice(0, 7) + '-' + String(now.getDate()).padStart(2, '0'); // Localized date string might be better but let's be consistent
+        // Simple YYYY-MM-DD
+        const getYYYYMMDD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const currentToday = getYYYYMMDD(now);
+        const currentMonth = currentToday.slice(0, 7);
+        const currentYear = currentToday.slice(0, 4);
 
-        // Group sales by date for Trend Chart (Last 7 Days)
-        const last7Days = [...Array(7)].map((_, i) => {
-            const d = new Date();
-            d.setDate(d.getDate() - i);
-            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        }).reverse();
+        // Calculate Range for Cards
+        let rangeRev = 0;
+        let rangeCOGS = 0;
+        let rangeTax = 0;
+        let rangeDelivery = 0;
+        let rangeExpenses = 0;
 
-        const trendMap = {};
-        last7Days.forEach(date => trendMap[date] = 0);
-
-        // Product Sales Map for Top Selling
-        const productSales = {};
-
+        // Filter Sales for Cards
         sales.forEach(sale => {
-            // Only process completed sales for revenue (skip voided/reversed)
             if (sale.status && sale.status !== 'completed') return;
-
             const saleDate = new Date(sale.timestamp);
-            const saleDateStr = `${saleDate.getFullYear()}-${String(saleDate.getMonth() + 1).padStart(2, '0')}-${String(saleDate.getDate()).padStart(2, '0')}`;
-            const saleMonthStr = saleDate.toISOString().slice(0, 7);
+            const saleDateStr = getYYYYMMDD(saleDate);
+            const saleMonthStr = saleDateStr.slice(0, 7);
+            const saleYearStr = saleDateStr.slice(0, 4);
 
-            if (saleDateStr === todayStr) {
-                todayRev += sale.total;
-                todayTax += (parseFloat(sale.taxAmount) || 0);
-                todayDeliveryFee += (parseFloat(sale.deliveryFee) || 0);
+            let inRange = false;
+            if (filter === 'daily' && saleDateStr === currentToday) inRange = true;
+            else if (filter === 'weekly') {
+                const diffTime = Math.abs(now - saleDate);
+                const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                if (diffDays <= 7) inRange = true;
+            }
+            else if (filter === 'monthly' && saleMonthStr === currentMonth) inRange = true;
+            else if (filter === 'yearly' && saleYearStr === currentYear) inRange = true;
 
+            if (inRange) {
+                rangeRev += sale.total;
+                rangeTax += (parseFloat(sale.taxAmount) || 0);
+                rangeDelivery += (parseFloat(sale.deliveryFee) || 0);
                 sale.items.forEach(item => {
-                    todayCOGS += (item.cost || 0) * item.quantity;
+                    rangeCOGS += (item.cost || 0) * item.quantity;
                 });
             }
-
-            if (trendMap.hasOwnProperty(saleDateStr)) {
-                trendMap[saleDateStr] += sale.total;
-            }
-
-            sale.items.forEach(item => {
-                // Track product sales for Top List
-                if (!productSales[item.id]) {
-                    productSales[item.id] = { name: item.name, quantity: 0, revenue: 0 };
-                }
-                productSales[item.id].quantity += item.quantity;
-                productSales[item.id].revenue += item.quantity * item.price; // Approximate revenue contribution
-            });
         });
 
-        // 2. Low Stock Logic
-        const lowStock = products.filter(p => p.trackStock === true && p.stock <= 5);
+        // Current Expenses for Cards
+        expenses.forEach(exp => {
+            const expDate = exp.expenseDate || exp.date || '';
+            const expMonth = expDate.slice(0, 7);
+            const expYear = expDate.slice(0, 4);
 
-        // 3. Format Data for State
+            let inRange = false;
+            if (filter === 'daily' && expDate === currentToday) inRange = true;
+            else if (filter === 'weekly') {
+                const diffDays = Math.ceil(Math.abs(now - new Date(expDate)) / (1000 * 60 * 60 * 24));
+                if (diffDays <= 7) inRange = true;
+            }
+            else if (filter === 'monthly' && expMonth === currentMonth) inRange = true;
+            else if (filter === 'yearly' && expYear === currentYear) inRange = true;
+
+            if (inRange) rangeExpenses += (exp.amount || 0);
+        });
+
+        // 2. Trend Chart Data
+        let chartData = [];
+        if (filter === 'daily') {
+            const last7Days = [...Array(7)].map((_, i) => {
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                return getYYYYMMDD(d);
+            }).reverse();
+
+            chartData = last7Days.map(date => {
+                const total = sales.filter(s => (s.status === 'completed' || !s.status) && getYYYYMMDD(new Date(s.timestamp)) === date).reduce((sum, s) => sum + s.total, 0);
+                return {
+                    date: new Date(date).toLocaleDateString(undefined, { weekday: 'short' }),
+                    total
+                };
+            });
+        } else if (filter === 'weekly') {
+            const last4Weeks = [...Array(4)].map((_, i) => {
+                const end = new Date();
+                end.setDate(end.getDate() - (i * 7));
+                const start = new Date();
+                start.setDate(start.getDate() - ((i + 1) * 7));
+                return { start, end };
+            }).reverse();
+
+            chartData = last4Weeks.map((week, idx) => {
+                const total = sales.filter(s => {
+                    if (s.status && s.status !== 'completed') return false;
+                    const d = new Date(s.timestamp);
+                    return d >= week.start && d <= week.end;
+                }).reduce((sum, s) => sum + s.total, 0);
+                return {
+                    date: `W${4 - idx}`,
+                    total
+                };
+            });
+        } else if (filter === 'monthly' || filter === 'yearly') {
+            const monthsToShow = filter === 'monthly' ? 6 : 12;
+            const lastMonths = [...Array(monthsToShow)].map((_, i) => {
+                const d = new Date();
+                d.setMonth(d.getMonth() - i);
+                return d.toISOString().slice(0, 7);
+            }).reverse();
+
+            chartData = lastMonths.map(month => {
+                const total = sales.filter(s => {
+                    if (s.status && s.status !== 'completed') return false;
+                    return new Date(s.timestamp).toISOString().slice(0, 7) === month;
+                }).reduce((sum, s) => sum + s.total, 0);
+                return {
+                    date: new Date(month + '-01').toLocaleDateString(undefined, { month: 'short' }),
+                    total
+                };
+            });
+        }
+
+        // 3. Top Products (By Quantity in current range)
+        const productSales = {};
+        sales.forEach(sale => {
+            if (sale.status && sale.status !== 'completed') return;
+            const saleDate = new Date(sale.timestamp);
+            const saleDateStr = getYYYYMMDD(saleDate);
+            const saleMonthStr = saleDateStr.slice(0, 7);
+            const saleYearStr = saleDateStr.slice(0, 4);
+
+            let inRange = false;
+            if (filter === 'daily' && saleDateStr === currentToday) inRange = true;
+            else if (filter === 'weekly') {
+                const diffDays = Math.ceil(Math.abs(now - saleDate) / (1000 * 60 * 60 * 24));
+                if (diffDays <= 7) inRange = true;
+            }
+            else if (filter === 'monthly' && saleMonthStr === currentMonth) inRange = true;
+            else if (filter === 'yearly' && saleYearStr === currentYear) inRange = true;
+
+            if (inRange) {
+                sale.items.forEach(item => {
+                    if (!productSales[item.id]) {
+                        productSales[item.id] = { name: item.name, quantity: 0, revenue: 0 };
+                    }
+                    productSales[item.id].quantity += item.quantity;
+                    productSales[item.id].revenue += item.quantity * item.price;
+                });
+            }
+        });
+
+        // 4. Update State
+        const lowStock = products.filter(p => (p.trackStock === true || parseInt(p.trackStock) === 1) && Number(p.stock) <= 5);
+
         setStats({
-            todayRevenue: todayRev,
-            todayCOGS: todayCOGS,
-            todayExpenses: todayExpenses,
-            todayNetProfit: (todayRev - todayTax - todayDeliveryFee) - todayCOGS - todayExpenses,
+            revenue: rangeRev,
+            cogs: rangeCOGS,
+            expenses: rangeExpenses,
+            netProfit: (rangeRev - rangeTax - rangeDelivery) - rangeCOGS - rangeExpenses,
             lowStockCount: lowStock.length
         });
 
         setRecentSales([...sales].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 5));
-
         setTopProducts(Object.values(productSales).sort((a, b) => b.quantity - a.quantity).slice(0, 5));
-
-        setSalesTrend(last7Days.map(date => ({
-            date: new Date(date).toLocaleDateString(undefined, { weekday: 'short' }),
-            total: trendMap[date]
-        })));
-
-        setLowStockItems(lowStock.slice(0, 5)); // Show top 5 low stock items
+        setSalesTrend(chartData);
+        setLowStockItems(lowStock.slice(0, 5));
     };
 
     if (loading) return <div className="p-10 text-center">{t('loading')}</div>;
 
     return (
         <div className="space-y-6 h-full overflow-y-auto pr-2">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
                     {t('dashboard')}
-                    <span className="text-sm font-normal text-gray-500 bg-gray-100 px-2 py-1 rounded-full">
+                    <span className="text-sm font-normal text-gray-500 bg-gray-100 px-2 py-1 rounded-full hidden sm:inline-block">
                         {new Date().toLocaleDateString(t('dateFormat') === 'si-LK' ? 'si-LK' : (t('dateFormat') === 'ta-LK' ? 'ta-LK' : 'en-US'), { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
                     </span>
                 </h2>
+
+                <div className="flex bg-white p-1 rounded-xl border border-gray-200 shadow-sm w-full sm:w-auto overflow-x-auto scrollbar-hide">
+                    <div className="flex min-w-full sm:min-w-0">
+                        {['daily', 'weekly', 'monthly', 'yearly'].map((filter) => (
+                            <button
+                                key={filter}
+                                onClick={() => setTimeFilter(filter)}
+                                className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${timeFilter === filter
+                                    ? 'bg-blue-600 text-white shadow-md scale-[1.02]'
+                                    : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'
+                                    }`}
+                            >
+                                {t(filter)}
+                            </button>
+                        ))}
+                    </div>
+                </div>
             </div>
 
             {/* KPI Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
                 <StatCard
-                    title={t('todayRevenue')}
-                    value={formatCompactCurrency(stats.todayRevenue)}
+                    title={t(`${timeFilter}Revenue`)}
+                    value={formatCompactCurrency(stats.revenue)}
                     icon={<LkrIcon className="text-green-600" size={24} />}
                     color="bg-green-100"
-                    trend="up"
-                    subValue={t('dailyPerformance')}
                 />
                 <StatCard
-                    title={t('todayCOGS')}
-                    value={formatCompactCurrency(stats.todayCOGS)}
+                    title={t(`${timeFilter}COGS`)}
+                    value={formatCompactCurrency(stats.cogs)}
                     icon={<TrendingDown className="text-orange-600" size={24} />}
                     color="bg-orange-100"
-                    subValue={t('cost')}
                 />
                 <StatCard
-                    title={t('todayExpenses')}
-                    value={formatCompactCurrency(stats.todayExpenses)}
+                    title={t(`${timeFilter}Expenses`)}
+                    value={formatCompactCurrency(stats.expenses)}
                     icon={<AlertTriangle className="text-red-600" size={24} />}
                     color="bg-red-100"
-                    subValue={t('expenses')}
                 />
                 <StatCard
-                    title={t('todayNetProfit')}
-                    value={formatCompactCurrency(stats.todayNetProfit)}
+                    title={t(`${timeFilter}NetProfit`)}
+                    value={formatCompactCurrency(stats.netProfit)}
                     icon={<LkrIcon className={`text-purple-600`} size={24} />}
                     color="bg-purple-100"
-                    subValue={t('profit')}
                 />
                 <StatCard
                     title={t('lowStockAlert')}
                     value={stats.lowStockCount}
                     icon={<Package className="text-red-500" size={24} />}
                     color="bg-red-50"
-                    subValue={t('itemsBelow5')}
                 />
             </div>
 
@@ -204,7 +332,7 @@ const Dashboard = () => {
                 <div className="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-gray-100 h-[350px]">
                     <h3 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
                         <TrendingUp size={20} className="text-blue-500" />
-                        {t('salesTrend')}
+                        {t(`salesTrend${timeFilter.charAt(0).toUpperCase() + timeFilter.slice(1)}`)}
                     </h3>
                     <ResponsiveContainer width="100%" height="90%">
                         <BarChart data={salesTrend} margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
@@ -292,12 +420,28 @@ const Dashboard = () => {
                     </h3>
                     <div className="space-y-3">
                         {lowStockItems.length > 0 ? lowStockItems.map(item => (
-                            <div key={item.id} className="flex items-center justify-between p-3 border border-orange-100 bg-orange-50 rounded-lg">
+                            <div 
+                                key={item.id} 
+                                className={`flex items-center justify-between p-3 border rounded-lg ${
+                                    item.isRawMaterial 
+                                        ? 'border-purple-100 bg-purple-50/45' 
+                                        : 'border-orange-100 bg-orange-50'
+                                }`}
+                            >
                                 <div className="flex items-center gap-3">
-                                    <div className="w-2 h-2 rounded-full bg-orange-500"></div>
-                                    <span className="font-medium text-gray-800">{item.name}</span>
+                                    <div className={`w-2 h-2 rounded-full ${item.isRawMaterial ? 'bg-purple-500' : 'bg-orange-500'}`}></div>
+                                    <div className="flex flex-col">
+                                        <span className="font-bold text-sm text-gray-800">{item.name}</span>
+                                        {item.isRawMaterial && (
+                                            <span className="text-[9px] font-black text-purple-600 uppercase tracking-widest mt-0.5">Raw Material</span>
+                                        )}
+                                    </div>
                                 </div>
-                                <span className="font-bold text-orange-700 bg-orange-200 px-2 py-1 rounded text-xs">
+                                <span className={`font-black px-2.5 py-1 rounded text-xs ${
+                                    item.isRawMaterial 
+                                        ? 'text-purple-700 bg-purple-100' 
+                                        : 'text-orange-700 bg-orange-200'
+                                }`}>
                                     {item.stock} {t('left')}
                                 </span>
                             </div>

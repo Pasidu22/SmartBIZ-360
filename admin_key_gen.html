@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SmartBIZ 360 - Admin KeyGen</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=JetBrains+Mono:wght@700&display=swap"
+        rel="stylesheet">
+    <!-- CryptoJS Core and HMAC-SHA256 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/core.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/sha256.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/hmac.min.js"></script>
+
+    <style>
+        :root {
+            --bg-color: #0a0f1c;
+            --card-bg: rgba(17, 24, 39, 0.7);
+            --primary: #f97316;
+            --primary-hover: #ea580c;
+            --text-main: #ffffff;
+            --text-muted: #9ca3af;
+            --border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            -webkit-tap-highlight-color: transparent;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            width: 100%;
+            max-width: 400px;
+            padding: 32px;
+            border-radius: 40px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+            animation: glow 4s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow {
+            from {
+                box-shadow: 0 0 20px -10px rgba(249, 115, 22, 0.5);
+            }
+
+            to {
+                box-shadow: 0 0 40px -5px rgba(249, 115, 22, 0.8);
+            }
+        }
+
+        .top-bar {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 6px;
+            background: linear-gradient(to right, #ea580c, #ef4444, #ea580c);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+        }
+
+        .icon-container {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 64px;
+            height: 64px;
+            background: rgba(249, 115, 22, 0.1);
+            border-radius: 16px;
+            margin-bottom: 16px;
+            border: 1px solid rgba(249, 115, 22, 0.2);
+        }
+
+        h1 {
+            font-size: 28px;
+            font-weight: 900;
+            letter-spacing: -0.5px;
+            margin-bottom: 8px;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .input-group {
+            margin-bottom: 24px;
+        }
+
+        label {
+            display: block;
+            font-size: 10px;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: rgba(249, 115, 22, 0.7);
+            margin-bottom: 8px;
+            padding-left: 4px;
+        }
+
+        input {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid var(--border-color);
+            padding: 20px;
+            border-radius: 16px;
+            color: white;
+            font-size: 20px;
+            text-align: center;
+            letter-spacing: 2px;
+            outline: none;
+            transition: 0.2s;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+        }
+
+        input:focus {
+            border-color: rgba(249, 115, 22, 0.5);
+        }
+
+        input::placeholder {
+            color: #4b5563;
+        }
+
+        button.main-btn {
+            width: 100%;
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 20px;
+            border-radius: 16px;
+            font-size: 18px;
+            font-weight: 900;
+            cursor: pointer;
+            box-shadow: 0 10px 15px -3px rgba(234, 88, 12, 0.2);
+            transition: 0.2s;
+            -webkit-appearance: none;
+        }
+
+        button.main-btn:active {
+            transform: scale(0.95);
+            background: var(--primary-hover);
+        }
+
+        .result-container {
+            margin-top: 24px;
+            display: none;
+            background: rgba(249, 115, 22, 0.05);
+            border: 1px solid rgba(249, 115, 22, 0.2);
+            padding: 24px;
+            border-radius: 24px;
+            text-align: center;
+            animation: slideUp 0.3s ease-out forwards;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .result-key {
+            font-size: 24px;
+            font-weight: 900;
+            color: var(--primary);
+            letter-spacing: 2px;
+            margin-bottom: 16px;
+            user-select: all;
+            word-break: break-all;
+        }
+
+        .copy-btn {
+            background: none;
+            border: none;
+            color: rgba(249, 115, 22, 0.6);
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            justify-content: center;
+        }
+
+        .copy-btn.success {
+            color: #22c55e;
+        }
+
+        .footer {
+            margin-top: 48px;
+            padding-top: 24px;
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            text-align: center;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            color: #4b5563;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="card">
+        <div class="top-bar"></div>
+
+        <div class="header">
+            <div class="icon-container">
+                <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none"
+                    stroke="#f97316" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <path
+                        d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3m-3-3l-2.25-2.25">
+                    </path>
+                </svg>
+            </div>
+            <h1>Master KeyGen</h1>
+            <p class="subtitle">SmartBIZ 360 Admin Utility</p>
+        </div>
+
+        <div>
+            <div class="input-group">
+                <label>Customer System ID</label>
+                <input type="text" id="systemId" class="font-mono" placeholder="XXXX-XXXX-XXXX-XXXX"
+                    oninput="this.value = this.value.toUpperCase()">
+            </div>
+
+            <button onclick="generateKey()" class="main-btn">
+                Generate License
+            </button>
+
+            <div id="resultContainer" class="result-container">
+                <label style="color: #6b7280; margin-bottom: 12px;">Generated License Key</label>
+                <div id="resultKey" class="result-key font-mono">
+                    ---- ---- ---- ----
+                </div>
+                <button onclick="copyKey(this)" class="copy-btn">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none"
+                        stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                    <span>Copy to Clipboard</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="footer">
+            &copy; 2026 SmartBIZ Internal Ops
+        </div>
+    </div>
+
+    <script>
+        const SECRET_KEY = "smartbiz-360-offline-secure-key-2024";
+
+        function generateKey() {
+            const systemId = document.getElementById('systemId').value.trim();
+            if (!systemId) {
+                alert("Please enter a System ID");
+                return;
+            }
+
+            try {
+                // Use CryptoJS for maximum compatibility, avoiding WebCrypto constraints
+                const hash = CryptoJS.HmacSHA256(systemId, SECRET_KEY);
+                const hashHex = hash.toString(CryptoJS.enc.Hex).toUpperCase();
+
+                // Format XXXX-XXXX-XXXX-XXXX
+                const shortHash = hashHex.substring(0, 16);
+                const formattedKey = shortHash.match(/.{1,4}/g).join('-');
+
+                document.getElementById('resultKey').innerText = formattedKey;
+                document.getElementById('resultContainer').style.display = 'block';
+            } catch (err) {
+                console.error("Crypto error: ", err);
+                alert("Generation failed. Please try again.");
+            }
+        }
+
+        function copyKey(btn) {
+            const key = document.getElementById('resultKey').innerText;
+
+            // robust iOS copy fallback
+            try {
+                let textArea = document.createElement("textarea");
+                textArea.value = key;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-999999px";
+                textArea.style.top = "-999999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.setSelectionRange(0, 99999); // For iOS
+                document.execCommand('copy');
+                textArea.remove();
+            } catch (e) {
+                if (navigator.clipboard) navigator.clipboard.writeText(key);
+            }
+
+            const span = btn.querySelector('span');
+            const original = span.innerText;
+            span.innerText = 'COPIED!';
+            btn.classList.add('success');
+            setTimeout(() => {
+                span.innerText = original;
+                btn.classList.remove('success');
+            }, 2000);
+        }
+    </script>
+</body>
+
+</html>

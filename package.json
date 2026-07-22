@@ -1,22 +1,45 @@
 {
-  "name": "smartbiz-pos-system",
+  "name": "smartbiz-360",
   "private": true,
   "version": "1.0.0",
   "main": "electron/main.js",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "electron:dev": "concurrently -k \"cross-env BROWSER=none npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
-    "electron:build": "vite build && electron-builder"
+    "electron:build": "npm run build && electron-builder",
+    "rebuild": "electron-rebuild -f -w better-sqlite3",
+    "cap:assets": "npx @capacitor/assets generate --icon --splash --ios --android",
+    "cap:android": "npm run cap:sync && npx cap open android",
+    "cap:ios": "npm run cap:sync && npx cap open ios"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "^8.0.1",
+    "@capacitor/android": "^8.1.0",
+    "@capacitor/app": "^8.0.1",
+    "@capacitor/camera": "^8.0.1",
+    "@capacitor/cli": "^8.1.0",
+    "@capacitor/core": "^8.1.0",
+    "@capacitor/device": "^8.0.1",
+    "@capacitor/dialog": "^8.0.1",
+    "@capacitor/filesystem": "^8.1.2",
+    "@capacitor/ios": "^8.1.0",
+    "@capacitor/share": "^8.0.1",
+    "@capacitor/splash-screen": "^8.0.1",
+    "@capacitor/status-bar": "^8.0.1",
+    "@capacitor/toast": "^8.0.1",
     "better-sqlite3": "^9.6.0",
+    "jsbarcode": "^3.12.3",
     "jspdf": "^4.1.0",
     "jspdf-autotable": "^5.0.7",
     "lowdb": "^7.0.1",
     "lucide-react": "^0.563.0",
+    "pouchdb": "^9.0.0",
+    "pouchdb-find": "^9.0.0",
+    "pouchdb-upsert": "^2.2.0",
+    "qrcode.react": "^4.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^7.13.0",
@@ -24,6 +47,7 @@
     "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
     "@vitejs/plugin-react": "^4.2.1",
@@ -43,18 +67,22 @@
     "wait-on": "^7.2.0"
   },
   "build": {
+    "npmRebuild": false,
     "appId": "com.smartbiz.pos",
-    "productName": "SmartBIZ 360",
+    "productName": "SmartBIZ-360",
+    "compression": "normal",
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "assets/**/*",
       "package.json"
     ],
     "win": {
-      "icon": "src/assets/smartbiz_logo.png",
+      "icon": "assets/app_icon.png",
+      "executableName": "SmartBIZ-360",
       "target": [
         {
           "target": "nsis",
@@ -69,7 +97,12 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SmartBIZ 360"
+      "shortcutName": "SmartBIZ 360",
+      "uninstallDisplayName": "SmartBIZ 360",
+      "artifactName": "SmartBIZ-360-Setup-${version}.${ext}",
+      "allowElevation": true,
+      "deleteAppDataOnUninstall": false,
+      "differentialPackage": false
     }
   }
 }

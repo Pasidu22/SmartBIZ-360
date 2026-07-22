@@ -2,11 +2,75 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+    --sat: env(safe-area-inset-top);
+    --sab: env(safe-area-inset-bottom);
+    --sal: env(safe-area-inset-left);
+    --sar: env(safe-area-inset-right);
+
+    /* Premium Theme Colors */
+    --brand-blue: #3b82f6;
+    --brand-cyan: #06b6d4;
+    --brand-indigo: #6366f1;
+    --brand-gradient: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-cyan) 100%);
+    --brand-gradient-hover: linear-gradient(135deg, #2563eb 0%, #0891b2 100%);
+    --brand-gradient-soft: linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(6, 182, 212, 0.1) 100%);
+}
+
+.bg-premium-gradient {
+    background: var(--brand-gradient);
+}
+
+.text-premium-gradient {
+    background: var(--brand-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.btn-premium {
+    @apply transition-all duration-300 active:scale-95 shadow-lg hover:shadow-blue-500/20;
+    background: var(--brand-gradient);
+}
+
+.btn-premium:hover {
+    background: var(--brand-gradient-hover);
+}
+
+.btn-premium-outline {
+    @apply transition-all duration-300 active:scale-95 border-2 border-blue-500 text-blue-600 font-bold hover:bg-blue-50;
+}
+
+.icon-gradient {
+    @apply text-blue-400;
+    /* Fallback */
+    background: var(--brand-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+
 @layer utilities {
     .no-print {
         @media print {
             display: none !important;
         }
+    }
+
+    .safe-top,
+    .top-safe-top {
+        padding-top: var(--sat);
+    }
+
+    .safe-bottom,
+    .bottom-safe-bottom {
+        padding-bottom: var(--sab);
+    }
+
+    .safe-p {
+        padding-top: var(--sat);
+        padding-bottom: var(--sab);
+        padding-left: var(--sal);
+        padding-right: var(--sar);
     }
 
     /* Clean Scrollbars */
@@ -19,14 +83,15 @@
         scrollbar-width: none;
     }
 
-    /* Modern Custom Scrollbar - Dark Theme Optimized */
+    /* Modern Custom Scrollbar - Light/Dark Theme Optimized */
     .custom-scrollbar {
         scrollbar-width: thin;
-        scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+        scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
     }
 
     .custom-scrollbar::-webkit-scrollbar {
-        width: 4px; /* Even thinner */
+        width: 6px;
+        height: 6px;
     }
 
     .custom-scrollbar::-webkit-scrollbar-track {
@@ -34,13 +99,36 @@
     }
 
     .custom-scrollbar::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.05);
+        background: rgba(156, 163, 175, 0.3);
         border-radius: 20px;
         transition: background 0.3s ease;
     }
 
     .custom-scrollbar:hover::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.2);
+        background: rgba(156, 163, 175, 0.55);
+    }
+
+    /* Chat window custom scrollbar */
+    .chat-scrollbar {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+    }
+
+    .chat-scrollbar::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .chat-scrollbar::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .chat-scrollbar::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.15);
+        border-radius: 20px;
+    }
+
+    .chat-scrollbar:hover::-webkit-scrollbar-thumb {
+        background: rgba(0, 0, 0, 0.3);
     }
 
     /* Strict Print Isolation */
@@ -72,4 +160,88 @@
             visibility: visible;
         }
     }
+
+    body.barcode-scanner-active,
+    body.barcode-scanner-active #root,
+    body.barcode-scanner-active html,
+    body.barcode-scanner-active .app-main-layout,
+    body.barcode-scanner-active main {
+        background: transparent !important;
+        background-color: transparent !important;
+    }
+
+    /* Disable ALL transitions and animations while scanning to prevent opaque compositor layers */
+    body.barcode-scanner-active * {
+        transition: none !important;
+        animation: none !important;
+    }
+
+    /* Re-enable the scan line animation specifically */
+    body.barcode-scanner-active .animate-\[scan_2s_ease-in-out_infinite\] {
+        animation: scan 2s ease-in-out infinite !important;
+    }
+
+    /* Standardized background clip for compatibility */
+    .icon-gradient,
+    .text-premium-gradient {
+        background-clip: text;
+        -webkit-background-clip: text;
+    }
+
+    /* More robust hidden-while-scanning logic */
+    body.barcode-scanner-active .scanner-hide,
+    .scanner-hide-force {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+    }
+}
+
+@keyframes scan {
+
+    0%,
+    100% {
+        top: 0;
+    }
+
+    50% {
+        top: 100%;
+    }
+}
+
+/* Hide default number input spin buttons to avoid visual conflicts with unit labels */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.no-spinner {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+/* Modern Pill Custom Scrollbar globally */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: rgba(156, 163, 175, 0.3);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: rgba(156, 163, 175, 0.55);
+}
+
+/* Firefox support */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
 }

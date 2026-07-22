@@ -1,4 +1,5 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
+import * as db from '../services/db';
 
 const AuthContext = createContext();
 
@@ -14,30 +15,22 @@ export const AuthProvider = ({ children }) => {
 
     const checkRegistration = async () => {
         try {
-            if (window.api) {
-                // Check if ANY users exist (to decide Register vs Login page)
-                const usersExist = await window.api.checkUsersExist();
-                setHasRegisteredUser(usersExist);
+            // Check if ANY users exist (to decide Register vs Login page)
+            const result = await db.default.find({
+                selector: { type: 'user' }
+            });
+            setHasRegisteredUser(result.docs.length > 0);
 
-                // Check if there is an ACTIVE session (to auto-login)
-                const activeUser = await window.api.getUser();
-                if (activeUser) {
-                    setUser(activeUser);
-                }
+            // Check if there is an ACTIVE session with "Remember Me" enabled
+            const session = await db.getSettings('session');
+            if (session && session.rememberMe && session.user) {
+                setUser(session.user);
+            }
 
-                // Fetch trial status
-                const license = await window.api.checkLicense();
-                if (license.isTrial) {
-                    setTrialInfo(license);
-                }
-            } else {
-                // Determine if we have stored credentials on mobile (e.g. valid session)
-                const mobileUser = localStorage.getItem('mobileUser');
-                if (mobileUser) {
-                    setUser(JSON.parse(mobileUser));
-                }
-                // Assume registration is complete on mobile to force login screen
-                setHasRegisteredUser(true);
+            // Fetch trial status (Licensing is handled inside db.js)
+            const license = await db.checkLicense();
+            if (license.isTrial) {
+                setTrialInfo(license);
             }
         } catch (error) {
             console.error("Error checking registration:", error);
@@ -46,23 +39,18 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const login = async (email, password) => {
+    const login = async (email, password, rememberMe = false) => {
         try {
-            if (window.api) {
-                const authenticatedUser = await window.api.loginUser({ email, password });
-                if (authenticatedUser) {
-                    setUser(authenticatedUser);
-                    return true;
-                }
-            } else {
-                // Mobile Login Logic (Mock for now since no backend API)
-                // In production, this would call an API endpoint
-                if (email && password) {
-                    const mockUser = { email, name: 'Mobile User', role: 'admin' };
-                    setUser(mockUser);
-                    localStorage.setItem('mobileUser', JSON.stringify(mockUser));
-                    return true;
-                }
+            const authenticatedUser = await db.loginUser(email, password);
+            if (authenticatedUser) {
+                setUser(authenticatedUser);
+                // Save session preference
+                await db.saveSettings('session', {
+                    rememberMe,
+                    user: authenticatedUser,
+                    lastLogin: new Date().toISOString()
+                });
+                return true;
             }
             return false;
         } catch (error) {
@@ -73,7 +61,13 @@ export const AuthProvider = ({ children }) => {
 
     const register = async (userData) => {
         try {
-            await window.api.registerUser(userData);
+            const id = Date.now().toString();
+            await db.default.put({
+                _id: `user_${id}`,
+                type: 'user',
+                ...userData,
+                id
+            });
             setUser(userData);
             setHasRegisteredUser(true);
             return true;
@@ -94,19 +88,14 @@ export const AuthProvider = ({ children }) => {
     };
 
     const logout = async () => {
-        if (window.api) {
-            await window.api.logoutUser();
-        }
-        localStorage.removeItem('mobileUser');
+        await db.logoutUser();
         setUser(null);
     };
 
     const checkLicenseStatus = async () => {
-        if (window.api) {
-            const license = await window.api.checkLicense();
-            setTrialInfo(license);
-            return license;
-        }
+        const license = await db.checkLicense();
+        setTrialInfo(license);
+        return license;
     };
 
     return (
