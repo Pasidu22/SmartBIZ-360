@@ -97,19 +97,6 @@ const MainLayout = () => {
         return () => clearInterval(timer);
     }, [trialInfo]);
 
-    // Global Input Focus Fix for Electron/Chromium
-    useEffect(() => {
-        const handleGlobalInputFocus = (e) => {
-            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) {
-                if (document.activeElement !== e.target) {
-                    e.target.focus();
-                }
-            }
-        };
-        window.addEventListener('click', handleGlobalInputFocus, true);
-        return () => window.removeEventListener('click', handleGlobalInputFocus, true);
-    }, []);
-
     const formatDate = (date) => {
         return date.toLocaleDateString(language === 'si' ? 'si-LK' : 'en-US', {
             weekday: 'long',

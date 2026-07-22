@@ -102,6 +102,19 @@ const AppWrapper = () => {
         check();
     }, []);
 
+    // Global Input Focus Fix for Electron/Chromium (Ensures all system text fields, textareas, and selects auto-focus on mousedown/click)
+    useEffect(() => {
+        const handleGlobalInputFocus = (e) => {
+            if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) {
+                if (document.activeElement !== e.target) {
+                    e.target.focus();
+                }
+            }
+        };
+        window.addEventListener('click', handleGlobalInputFocus, true);
+        return () => window.removeEventListener('click', handleGlobalInputFocus, true);
+    }, []);
+
     // Combine license checking with authentication loading
     if (checking || authLoading) {
         return (
