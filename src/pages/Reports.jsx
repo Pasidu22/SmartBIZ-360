@@ -127,7 +127,7 @@ const Reports = () => {
             if (!sale.items) return total;
             const saleCOGS = sale.items.reduce((itemSum, item) => {
                 const product = products.find(p => p.id === item.productId || p.name === item.name);
-                const costPrice = product ? (parseFloat(product.costPrice) || 0) : 0;
+                const costPrice = product ? (parseFloat(product.cost) || 0) : 0;
                 return itemSum + (costPrice * (parseFloat(item.quantity) || 1));
             }, 0);
             return total + saleCOGS;
@@ -145,7 +145,7 @@ const Reports = () => {
 
         products.forEach(p => {
             const qty = parseFloat(p.stock) || 0;
-            const cost = parseFloat(p.costPrice) || 0;
+            const cost = parseFloat(p.cost) || 0;
             const val = qty * cost;
             totalItems += qty;
 
@@ -311,17 +311,39 @@ const Reports = () => {
 
             } else if (reportType === 'stock') {
                 const cols = ['Item Name', 'Category', 'Stock Level', 'Unit Cost', 'Valuation (LKR)'];
-                const rows = products.map(p => {
-                    const qty = parseFloat(p.stock) || 0;
-                    const cost = parseFloat(p.costPrice) || 0;
-                    return [
-                        p.name,
-                        p.isRawMaterial ? 'Raw Material' : 'Finished Good',
-                        `${qty} ${p.unit || 'units'}`,
-                        `LKR ${cost.toFixed(2)}`,
-                        `LKR ${(qty * cost).toFixed(2)}`
-                    ];
-                });
+                const rows = [];
+                
+                const finishedGoods = products.filter(p => !p.isRawMaterial);
+                if (finishedGoods.length > 0) {
+                    rows.push([{ content: 'FINISHED GOODS (නිමි භාණ්ඩ)', colSpan: 5, styles: { fillColor: [219, 234, 254], fontStyle: 'bold' } }]);
+                    finishedGoods.forEach(p => {
+                        const qty = parseFloat(p.stock) || 0;
+                        const cost = parseFloat(p.cost) || 0;
+                        rows.push([
+                            p.name,
+                            'Finished Good',
+                            `${qty} ${p.unit || 'units'}`,
+                            `LKR ${cost.toFixed(2)}`,
+                            `LKR ${(qty * cost).toFixed(2)}`
+                        ]);
+                    });
+                }
+
+                const rawMaterials = products.filter(p => p.isRawMaterial);
+                if (rawMaterials.length > 0) {
+                    rows.push([{ content: 'RAW MATERIALS (අමුද්‍රව්‍ය)', colSpan: 5, styles: { fillColor: [254, 243, 199], fontStyle: 'bold' } }]);
+                    rawMaterials.forEach(p => {
+                        const qty = parseFloat(p.stock) || 0;
+                        const cost = parseFloat(p.cost) || 0;
+                        rows.push([
+                            p.name,
+                            'Raw Material',
+                            `${qty} ${p.unit || 'units'}`,
+                            `LKR ${cost.toFixed(2)}`,
+                            `LKR ${(qty * cost).toFixed(2)}`
+                        ]);
+                    });
+                }
 
                 autoTable(doc, {
                     startY,
@@ -405,14 +427,23 @@ const Reports = () => {
                     'Total Cost (LKR)': parseFloat(po.totalCost) || 0
                 }));
             } else if (reportType === 'stock') {
-                dataRows = products.map(p => ({
+                const fgs = products.filter(p => !p.isRawMaterial).map(p => ({
                     'Item Name': p.name,
-                    'Type': p.isRawMaterial ? 'Raw Material' : 'Finished Good',
+                    'Type': 'Finished Good',
                     'Stock Level': parseFloat(p.stock) || 0,
                     'Unit': p.unit || 'units',
-                    'Unit Cost (LKR)': parseFloat(p.costPrice) || 0,
-                    'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.costPrice) || 0)
+                    'Unit Cost (LKR)': parseFloat(p.cost) || 0,
+                    'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
                 }));
+                const raws = products.filter(p => p.isRawMaterial).map(p => ({
+                    'Item Name': p.name,
+                    'Type': 'Raw Material',
+                    'Stock Level': parseFloat(p.stock) || 0,
+                    'Unit': p.unit || 'units',
+                    'Unit Cost (LKR)': parseFloat(p.cost) || 0,
+                    'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
+                }));
+                dataRows = [...fgs, ...raws];
             } else if (reportType === 'wastage') {
                 dataRows = filteredAdjustments.map(a => ({
                     'Date & Time': new Date(a.timestamp).toLocaleString(),
@@ -823,15 +854,32 @@ const Reports = () => {
                                 </tr>
                             ))}
 
-                            {reportType === 'stock' && products.map((p, idx) => (
-                                <tr key={idx} className="hover:bg-gray-50/50">
-                                    <td className="p-4 font-bold">{p.name}</td>
-                                    <td className="p-4">{p.isRawMaterial ? 'Raw Material' : 'Finished Good'}</td>
-                                    <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
-                                    <td className="p-4 font-mono">Rs {(parseFloat(p.costPrice) || 0).toFixed(2)}</td>
-                                    <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.costPrice) || 0)).toFixed(2)}</td>
-                                </tr>
-                            ))}
+                            {reportType === 'stock' && (
+                                <>
+                                    {/* Finished Goods Header */}
+                                    <tr className="bg-blue-50/30 font-bold"><td colSpan="5" className="p-3 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
+                                    {products.filter(p => !p.isRawMaterial).map((p, idx) => (
+                                        <tr key={`fg-${idx}`} className="hover:bg-gray-50/50">
+                                            <td className="p-4 pl-6 font-bold">{p.name}</td>
+                                            <td className="p-4">Finished Good</td>
+                                            <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
+                                            <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                            <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                        </tr>
+                                    ))}
+                                    {/* Raw Materials Header */}
+                                    <tr className="bg-amber-50/30 font-bold"><td colSpan="5" className="p-3 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
+                                    {products.filter(p => p.isRawMaterial).map((p, idx) => (
+                                        <tr key={`raw-${idx}`} className="hover:bg-gray-50/50">
+                                            <td className="p-4 pl-6 font-bold">{p.name}</td>
+                                            <td className="p-4">Raw Material</td>
+                                            <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
+                                            <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                            <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                        </tr>
+                                    ))}
+                                </>
+                            )}
 
                             {reportType === 'wastage' && filteredAdjustments.map((a, idx) => (
                                 <tr key={idx} className="hover:bg-gray-50/50">
@@ -925,6 +973,24 @@ const Reports = () => {
                                                     <th className="p-2 text-right">Total</th>
                                                 </>
                                             )}
+                                            {reportType === 'stock' && (
+                                                <>
+                                                    <th className="p-2">Item Name</th>
+                                                    <th className="p-2">Category</th>
+                                                    <th className="p-2">Stock Level</th>
+                                                    <th className="p-2">Unit Cost</th>
+                                                    <th className="p-2 text-right">Valuation (LKR)</th>
+                                                </>
+                                            )}
+                                            {reportType === 'wastage' && (
+                                                <>
+                                                    <th className="p-2">Date & Time</th>
+                                                    <th className="p-2">Item</th>
+                                                    <th className="p-2">Action</th>
+                                                    <th className="p-2">Qty</th>
+                                                    <th className="p-2 text-right">Valuation (LKR)</th>
+                                                </>
+                                            )}
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-200">
@@ -946,6 +1012,61 @@ const Reports = () => {
                                                 <tr className="bg-blue-50 font-black"><td className="p-2">NET PROFIT</td><td className="p-2 text-right">Rs {netProfit.toFixed(2)}</td></tr>
                                             </>
                                         )}
+
+                                        {reportType === 'expenses' && filteredExpenses.map((e, idx) => (
+                                            <tr key={idx}>
+                                                <td className="p-2">{new Date(e.timestamp || e.date).toLocaleDateString()}</td>
+                                                <td className="p-2 font-bold">{e.category || 'Other'}</td>
+                                                <td className="p-2">{e.description || '-'}</td>
+                                                <td className="p-2 text-right font-bold text-rose-600">Rs {(parseFloat(e.amount) || 0).toFixed(2)}</td>
+                                            </tr>
+                                        ))}
+
+                                        {reportType === 'po' && filteredPOs.map((po, idx) => (
+                                            <tr key={idx}>
+                                                <td className="p-2">{new Date(po.timestamp).toLocaleDateString()}</td>
+                                                <td className="p-2">{po.supplierName || 'Unknown'}</td>
+                                                <td className="p-2"><span className="uppercase text-[9px] font-bold">{po.status}</span></td>
+                                                <td className="p-2 text-right font-bold">Rs {(parseFloat(po.totalCost) || 0).toFixed(2)}</td>
+                                            </tr>
+                                        ))}
+
+                                        {reportType === 'stock' && (
+                                            <>
+                                                {/* Finished Goods Header */}
+                                                <tr className="bg-blue-50/50 font-bold"><td colSpan="5" className="p-2 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
+                                                {products.filter(p => !p.isRawMaterial).map((p, idx) => (
+                                                    <tr key={`preview-fg-${idx}`}>
+                                                        <td className="p-2 pl-4 font-bold">{p.name}</td>
+                                                        <td className="p-2">Finished Good</td>
+                                                        <td className="p-2">{p.stock} {p.unit || 'units'}</td>
+                                                        <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                        <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                    </tr>
+                                                ))}
+                                                {/* Raw Materials Header */}
+                                                <tr className="bg-amber-50/50 font-bold"><td colSpan="5" className="p-2 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
+                                                {products.filter(p => p.isRawMaterial).map((p, idx) => (
+                                                    <tr key={`preview-raw-${idx}`}>
+                                                        <td className="p-2 pl-4 font-bold">{p.name}</td>
+                                                        <td className="p-2">Raw Material</td>
+                                                        <td className="p-2">{p.stock} {p.unit || 'units'}</td>
+                                                        <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                        <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                    </tr>
+                                                ))}
+                                            </>
+                                        )}
+
+                                        {reportType === 'wastage' && filteredAdjustments.map((a, idx) => (
+                                            <tr key={idx}>
+                                                <td className="p-2">{new Date(a.timestamp).toLocaleDateString()}</td>
+                                                <td className="p-2 font-bold">{a.productName}</td>
+                                                <td className="p-2 font-bold">{a.action.toUpperCase()}</td>
+                                                <td className="p-2">{a.qty} {a.unit || 'units'}</td>
+                                                <td className="p-2 text-right font-bold">Rs {((parseFloat(a.qty) || 0) * (parseFloat(a.cost) || 0)).toFixed(2)}</td>
+                                            </tr>
+                                        ))}
                                     </tbody>
                                 </table>
 
