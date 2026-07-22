@@ -1272,6 +1272,16 @@ export const updatePurchaseOrder = async (po) => {
     });
 };
 
+export const deletePurchaseOrder = async (poId) => {
+    try {
+        const doc = await db.get(`po_${poId}`);
+        return await db.remove(doc);
+    } catch (e) {
+        console.error("deletePurchaseOrder failed", e);
+        throw e;
+    }
+};
+
 export const receivePurchaseOrder = async (poId) => {
     try {
         const poDoc = await db.get(`po_${poId}`);

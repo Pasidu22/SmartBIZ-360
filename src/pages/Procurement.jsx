@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Truck, AlertTriangle, Plus, Trash2, Edit, Save, Check, X, ClipboardList, Users, PackageOpen, Download, Sparkles, Printer } from 'lucide-react';
-import { getSuppliers, addSupplier, updateSupplier, deleteSupplier, getPurchaseOrders, addPurchaseOrder, receivePurchaseOrder, getProducts, getSettings } from '../services/db';
+import { getSuppliers, addSupplier, updateSupplier, deleteSupplier, getPurchaseOrders, addPurchaseOrder, receivePurchaseOrder, deletePurchaseOrder, getProducts, getSettings } from '../services/db';
 import * as aiService from '../services/aiService';
 import { showConfirm, printReceipt, saveAndShareFile, showToast } from '../services/nativeService';
 import POReceipt from '../components/POReceipt';
@@ -153,6 +153,19 @@ const Procurement = () => {
                 loadData();
             } else {
                 alert('Error: ' + res.error);
+            }
+        }
+    };
+
+    const handleDeletePO = async (poId) => {
+        if (await showConfirm('Confirm Delete', 'Are you sure you want to delete this Purchase Order? This action cannot be undone.')) {
+            try {
+                await deletePurchaseOrder(poId);
+                alert('Purchase Order deleted successfully!');
+                loadData();
+            } catch (e) {
+                console.error("Delete PO failed", e);
+                alert('Failed to delete Purchase Order: ' + e.message);
             }
         }
     };
@@ -467,6 +480,9 @@ const Procurement = () => {
                                                     </button>
                                                     <button onClick={() => handlePrintPO(po)} className="px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 font-bold rounded-lg hover:bg-blue-100 transition-all text-sm flex items-center gap-2 justify-center w-full">
                                                         <Printer size={16}/> {t('print') || 'Print'}
+                                                    </button>
+                                                    <button onClick={() => handleDeletePO(po.id)} className="px-4 py-2 bg-red-50 text-red-700 border border-red-200 font-bold rounded-lg hover:bg-red-100 transition-all text-sm flex items-center gap-2 justify-center w-full">
+                                                        <Trash2 size={16}/> {t('delete') || 'Delete'}
                                                     </button>
                                                 </div>
                                             </div>
