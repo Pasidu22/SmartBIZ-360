@@ -29,7 +29,7 @@ const Products = () => {
     const [logSelectedYear, setLogSelectedYear] = useState(new Date().getFullYear().toString());
     const [logStartDate, setLogStartDate] = useState('');
     const [logEndDate, setLogEndDate] = useState('');
-    const [formData, setFormData] = useState({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: false, category: '' });
+    const [formData, setFormData] = useState({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: false, isResell: false, category: '' });
     const [editingId, setEditingId] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [isScanMode, setIsScanMode] = useState(false);
@@ -339,6 +339,7 @@ const Products = () => {
                 unit: formData.unit || 'units',
                 barcode: formData.barcode || '',
                 isRawMaterial: formData.isRawMaterial || false,
+                isResell: formData.isRawMaterial ? false : (formData.isResell || false),
                 category: formData.category || ''
             };
 
@@ -349,7 +350,7 @@ const Products = () => {
             }
 
             setShowModal(false);
-            setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: false, category: '' });
+            setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: false, isResell: false, category: '' });
             setEditingId(null);
             loadProducts();
         } catch (error) {
@@ -389,6 +390,7 @@ const Products = () => {
             unit: product.unit || 'units',
             barcode: product.barcode || '',
             isRawMaterial: product.isRawMaterial || false,
+            isResell: product.isResell || false,
             category: product.category || ''
         });
         setEditingId(product.id);
@@ -833,7 +835,7 @@ const Products = () => {
                         {activeTab !== 'wastage' && (
                             <button
                                 onClick={() => {
-                                    setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: activeTab === 'raw', category: '' });
+                                    setFormData({ name: '', price: '', cost: '', stock: '', stock_major: '', stock_minor: '', trackStock: true, unit: 'units', barcode: '', isRawMaterial: activeTab === 'raw', isResell: false, category: '' });
                                     setEditingId(null);
                                     setShowModal(true);
                                 }}
@@ -1144,7 +1146,18 @@ const Products = () => {
                                     ) : (
                                         filteredProducts.map((product) => (
                                             <tr key={product.id} className="hover:bg-gray-50 transition-colors">
-                                                <td className="p-4 font-medium text-gray-800">{product.name}</td>
+                                                <td className="p-4">
+                                                    <div className="font-semibold text-gray-800">{product.name}</div>
+                                                    {!product.isRawMaterial && (
+                                                        <div className="mt-1">
+                                                            {product.isResell ? (
+                                                                <span className="px-1.5 py-0.2 text-[9px] font-extrabold bg-cyan-50 text-cyan-600 border border-cyan-100 rounded tracking-wider uppercase">Resell Item</span>
+                                                            ) : (
+                                                                <span className="px-1.5 py-0.2 text-[9px] font-extrabold bg-purple-50 text-purple-600 border border-purple-100 rounded tracking-wider uppercase">Manufactured</span>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </td>
                                                 <td className="p-4">
                                                     <span className="px-2.5 py-1 text-xs font-semibold bg-gray-100 border border-gray-200 text-gray-700 rounded-lg">
                                                         {product.category || 'Other'}
@@ -1282,6 +1295,15 @@ const Products = () => {
                                         <div className="flex justify-between items-start gap-3">
                                             <div className="flex-1 min-w-0">
                                                 <h4 className="font-bold text-gray-800 text-lg leading-tight mb-1">{product.name}</h4>
+                                                {!product.isRawMaterial && (
+                                                    <div className="mb-2">
+                                                        {product.isResell ? (
+                                                            <span className="text-[9px] px-1.5 py-0.5 bg-cyan-50 text-cyan-600 border border-cyan-100 rounded font-bold uppercase tracking-wider">Resell Item</span>
+                                                        ) : (
+                                                            <span className="text-[9px] px-1.5 py-0.5 bg-purple-50 text-purple-600 border border-purple-100 rounded font-bold uppercase tracking-wider">Manufactured</span>
+                                                        )}
+                                                    </div>
+                                                )}
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <span className={`text-sm font-bold px-2 py-0.5 rounded border ${activeTab === 'raw' ? 'text-blue-600 bg-blue-50 border-blue-100' : 'text-green-600 bg-green-50 border-green-100'}`}>
                                                         {activeTab === 'raw'
@@ -1415,7 +1437,7 @@ const Products = () => {
                                     <div className="flex items-center gap-3 p-3 bg-blue-50/50 rounded-lg border border-blue-100 mb-4">
                                         <button
                                             type="button"
-                                            onClick={() => setFormData({ ...formData, isRawMaterial: !formData.isRawMaterial })}
+                                            onClick={() => setFormData({ ...formData, isRawMaterial: !formData.isRawMaterial, isResell: formData.isRawMaterial ? false : formData.isResell })}
                                             className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${formData.isRawMaterial ? 'bg-purple-600' : 'bg-gray-300'}`}
                                         >
                                             <div className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition-transform ${formData.isRawMaterial ? 'translate-x-5' : ''}`}></div>
@@ -1427,6 +1449,24 @@ const Products = () => {
                                             </span>
                                         </div>
                                     </div>
+
+                                    {!formData.isRawMaterial && (
+                                        <div className="flex items-center gap-3 p-3 bg-cyan-50/50 rounded-lg border border-cyan-100 mb-4 animate-in fade-in slide-in-from-top-2 duration-200">
+                                            <button
+                                                type="button"
+                                                onClick={() => setFormData({ ...formData, isResell: !formData.isResell })}
+                                                className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ${formData.isResell ? 'bg-cyan-600' : 'bg-gray-300'}`}
+                                            >
+                                                <div className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition-transform ${formData.isResell ? 'translate-x-5' : ''}`}></div>
+                                            </button>
+                                            <div className="flex flex-col">
+                                                <span className="text-sm font-semibold text-gray-800">Is this a Resell Item?</span>
+                                                <span className="text-xs text-gray-500">
+                                                    {formData.isResell ? "Purchased directly from supplier (Resold as-is)." : "Manufactured in-house from Raw Materials."}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {formData.barcode && (
                                         <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 space-y-4">

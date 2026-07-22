@@ -240,7 +240,7 @@ const Procurement = () => {
     };
 
     // --- Low Stock Logic ---
-    const lowStockItems = products.filter(p => !!p.trackStock && (p.stock <= 5));
+    const lowStockItems = products.filter(p => (!!p.isRawMaterial || !!p.isResell) && !!p.trackStock && (p.stock <= 5));
 
     if (loading) return <div className="p-6">{t('loading')}</div>;
 
@@ -407,7 +407,7 @@ const Procurement = () => {
                                         <div key={index} className="flex gap-2 mb-2 items-center">
                                             <select value={item.id} onChange={e=>handlePoItemChange(index, 'id', e.target.value)} className="flex-1 p-2 border rounded-lg text-sm">
                                                 <option value="">{t('selectProductMaterial')}</option>
-                                                {products.map(p => <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>)}
+                                                {products.filter(p => !!p.isRawMaterial || !!p.isResell).map(p => <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>)}
                                             </select>
                                             <input type="number" min="0" step="0.01" value={item.qty} onChange={e=>handlePoItemChange(index, 'qty', e.target.value)} className="w-24 p-2 border rounded-lg text-sm" placeholder={t('qty')}/>
                                             <input type="number" min="0" step="0.01" value={item.cost} onChange={e=>handlePoItemChange(index, 'cost', e.target.value)} className="w-32 p-2 border rounded-lg text-sm" placeholder={t('unitCost')}/>
