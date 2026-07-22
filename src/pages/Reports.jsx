@@ -899,7 +899,7 @@ const Reports = () => {
             {/* Print Preview Modal */}
             {showPreviewModal && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4 no-print">
-                    <div className="bg-white rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col h-[90vh]">
+                    <div className="bg-white rounded-3xl w-full max-w-5xl overflow-hidden shadow-2xl flex flex-col h-[90vh]">
                         {/* Header */}
                         <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
                             <h3 className="font-bold text-gray-800 flex items-center gap-2">
@@ -911,8 +911,8 @@ const Reports = () => {
                         </div>
 
                         {/* Document Content */}
-                        <div className="flex-1 overflow-y-auto p-8 bg-gray-100 flex justify-center custom-scrollbar">
-                            <div className="w-[210mm] bg-white p-8 shadow-lg rounded-xl text-black font-sans printable-area text-xs space-y-6">
+                        <div className="flex-1 overflow-y-auto p-8 bg-gray-100 custom-scrollbar">
+                            <div className="w-full max-w-[210mm] mx-auto bg-white p-8 shadow-lg rounded-xl text-black font-sans printable-area text-xs space-y-6 h-auto min-h-fit">
                                 {/* Branding */}
                                 <div className="flex justify-between items-start border-b border-gray-300 pb-4">
                                     <div>
