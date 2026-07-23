@@ -1294,6 +1294,7 @@ const POS = () => {
                                         orderId={new Date(lastSale.timestamp).getTime().toString().slice(-6)}
                                         cashReceived={lastSale.cashReceived}
                                         changeAmount={lastSale.changeAmount}
+                                        cashier={lastSale.cashier}
                                     />
                                 </div>
                             </div>

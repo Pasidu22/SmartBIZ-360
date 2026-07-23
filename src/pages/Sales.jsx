@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { generateReceiptPDF } from '../utils/receiptPDF';
@@ -11,12 +11,18 @@ import autoTable from 'jspdf-autotable';
 
 const Sales = () => {
     const { t } = useLanguage();
-    const { businessProfile } = useAuth();
+    const { user, businessProfile } = useAuth();
     const [allSales, setAllSales] = useState([]);
     const [filteredSales, setFilteredSales] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filterType, setFilterType] = useState('all'); // all, date, month, year, range
     const [activeTab, setActiveTab] = useState('completed'); // completed, reversed
+    const [selectedCashierFilter, setSelectedCashierFilter] = useState('all');
+
+    const cashierNames = useMemo(() => {
+        const names = allSales.map(s => s.cashier).filter(Boolean);
+        return ['all', ...Array.from(new Set(names))];
+    }, [allSales]);
 
     // Filter Inputs
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -36,17 +42,25 @@ const Sales = () => {
     const [isSubmittingVoid, setIsSubmittingVoid] = useState(false);
 
     useEffect(() => {
-        loadSales();
-    }, []);
+        if (user) {
+            loadSales();
+        }
+    }, [user]);
 
     useEffect(() => {
         applyFilters();
-    }, [allSales, filterType, selectedDate, selectedMonth, selectedYear, startDate, endDate, searchTerm, activeTab]);
+    }, [allSales, filterType, selectedDate, selectedMonth, selectedYear, startDate, endDate, searchTerm, activeTab, selectedCashierFilter]);
 
 
     const loadSales = async () => {
         try {
-            const data = await window.api.getSales();
+            let data = await window.api.getSales();
+            
+            // If cashier (non-admin), restrict to their own sales only
+            if (user && user.role !== 'Admin') {
+                data = (data || []).filter(s => s.cashier === user.username);
+            }
+
             // Sort by date descending (newest first)
             const sorted = (data || []).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
             setAllSales(sorted);
@@ -74,6 +88,11 @@ const Sales = () => {
                 (new Date(sale.timestamp).getTime().toString().includes(searchTerm)) ||
                 (sale.cashier && sale.cashier.toLowerCase().includes(searchTerm.toLowerCase()))
             );
+        }
+
+        // Cashier filter for Admin
+        if (user?.role === 'Admin' && selectedCashierFilter !== 'all') {
+            results = results.filter(sale => sale.cashier === selectedCashierFilter);
         }
 
         // 2. Date Filters
@@ -456,6 +475,27 @@ const Sales = () => {
                         </div>
                     </div>
 
+                    {/* Cashier Filter for Admin */}
+                    {user?.role === 'Admin' && cashierNames.length > 1 && (
+                        <div className="min-w-[160px]">
+                            <label className="block text-xs font-bold text-gray-500 mb-1 uppercase tracking-wide">Cashier</label>
+                            <div className="relative">
+                                <Users className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+                                <select
+                                    value={selectedCashierFilter}
+                                    onChange={(e) => setSelectedCashierFilter(e.target.value)}
+                                    className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 appearance-none bg-white font-medium text-gray-700"
+                                >
+                                    {cashierNames.map(name => (
+                                        <option key={name} value={name}>
+                                            {name === 'all' ? 'All Cashiers' : name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Dynamic Inputs */}
                     {filterType === 'date' && (
                         <div className="min-w-[150px]">
@@ -665,6 +705,7 @@ const Sales = () => {
                                     paymentMethod={printSale.paymentMethod}
                                     date={printSale.timestamp}
                                     orderId={new Date(printSale.timestamp).getTime().toString().slice(-6)}
+                                    cashier={printSale.cashier}
                                 />
                             </div>
                         </div>

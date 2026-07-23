@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import defaultLogo from '../assets/smartbiz_logo.png';
 import { formatCurrency } from '../utils/formatters';
 
-const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxAmount, taxRate, deliveryFee, customer, paymentMethod, date, orderId, className = '', cashReceived = 0, changeAmount = 0 }) => {
+const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxAmount, taxRate, deliveryFee, customer, paymentMethod, date, orderId, className = '', cashReceived = 0, changeAmount = 0, cashier }) => {
     const { t } = useLanguage();
     const { businessProfile } = useAuth();
 
@@ -50,6 +50,7 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                     <span>Time: {new Date(date).toLocaleTimeString()}</span>
                 </div>
                 <div>Order ID: #{orderId}</div>
+                {cashier && <div>Cashier: <b>{cashier}</b></div>}
                 {paymentMethod && <div className="uppercase">Payment: <b>{paymentMethod}</b></div>}
             </div>
 

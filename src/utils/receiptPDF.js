@@ -61,6 +61,11 @@ export const generateReceiptPDF = (sale, businessProfile, t, tEn) => {
         doc.text(`${safeT('date', 'Date')}: ${new Date(sale.timestamp).toLocaleDateString()}  ${safeT('time', 'Time')}: ${new Date(sale.timestamp).toLocaleTimeString()}`, pageWidth - 14, yPos, { align: "right" });
         yPos += 5;
 
+        if (sale.cashier) {
+            doc.text(`Cashier: ${sale.cashier}`, 14, yPos);
+            yPos += 5;
+        }
+
         if (sale.paymentMethod) {
             doc.setFont("Iskoola Pota", "bold");
             doc.text(`${safeT('paymentMethod', 'Payment')}: ${sale.paymentMethod.toUpperCase()}`, 14, yPos);
