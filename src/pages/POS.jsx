@@ -14,7 +14,7 @@ import { formatCurrency, formatInputCurrency, unformatCurrency } from '../utils/
 
 const POS = () => {
     const { t, tEn, language } = useLanguage();
-    const { businessProfile } = useAuth();
+    const { user, businessProfile } = useAuth();
     const [products, setProducts] = useState([]);
     const [cart, setCart] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
@@ -398,7 +398,8 @@ const POS = () => {
                 paymentMethod: paymentMethod,
                 cashReceived: paymentMethod === 'cash' ? parseFloat(cashReceived || 0) : 0,
                 changeAmount: paymentMethod === 'cash' ? Math.max(0, parseFloat(cashReceived || 0) - grandTotal) : 0,
-                status: 'completed'
+                status: 'completed',
+                cashier: user?.username || 'Admin'
             };
 
             // 1. Add Sale to DB

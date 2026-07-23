@@ -67,11 +67,12 @@ const Sales = () => {
             results = results.filter(s => s.status === 'voided' || s.status === 'credit_note');
         }
 
-        // 1. Text Search (Order ID)
+        // 1. Text Search (Order ID or Cashier)
         if (searchTerm) {
             results = results.filter(sale =>
                 (sale.id && sale.id.toString().includes(searchTerm)) ||
-                (new Date(sale.timestamp).getTime().toString().includes(searchTerm))
+                (new Date(sale.timestamp).getTime().toString().includes(searchTerm)) ||
+                (sale.cashier && sale.cashier.toLowerCase().includes(searchTerm.toLowerCase()))
             );
         }
 
@@ -431,7 +432,7 @@ const Sales = () => {
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                placeholder={t('searchId')}
+                                placeholder={t('searchIdCashier') || 'Search Order ID or Cashier...'}
                             />
                         </div>
                     </div>
@@ -526,6 +527,7 @@ const Sales = () => {
                                 <tr>
                                     <th className="p-4 font-semibold text-gray-600">{t('date')}</th>
                                     <th className="p-4 font-semibold text-gray-600">{t('orderId')}</th>
+                                    <th className="p-4 font-semibold text-gray-600">{t('cashier') || 'Cashier'}</th>
                                     <th className="p-4 font-semibold text-gray-600">{t('items')}</th>
                                     <th className="p-4 font-semibold text-gray-600 text-right">{t('totalAmount')}</th>
                                     <th className="p-4 font-semibold text-gray-600 text-center">{t('status')}</th>
@@ -536,11 +538,11 @@ const Sales = () => {
                             <tbody className="divide-y divide-gray-100">
                                 {loading ? (
                                     <tr>
-                                        <td colSpan="10" className="p-8 text-center text-gray-500">{t('loading')}</td>
+                                        <td colSpan="11" className="p-8 text-center text-gray-500">{t('loading')}</td>
                                     </tr>
                                 ) : filteredSales.length === 0 ? (
                                     <tr>
-                                        <td colSpan="10" className="p-8 text-center text-gray-500">
+                                        <td colSpan="11" className="p-8 text-center text-gray-500">
                                             {t('noSalesFound')}
                                             <div className="text-xs mt-2 text-gray-400">
                                                 (Total records: {allSales.length}, Active Tab: {activeTab})
@@ -570,6 +572,9 @@ const Sales = () => {
                                                             {sale.customerInfo.name}
                                                         </div>
                                                     )}
+                                                </td>
+                                                <td className="p-4 font-medium text-gray-700">
+                                                    {sale.cashier || 'Admin'}
                                                 </td>
                                                 <td className="p-4 text-gray-600">
                                                     {sale.items.length} {t('itemsCount')}

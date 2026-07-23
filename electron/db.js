@@ -28,6 +28,7 @@ function initDB() {
     migrateFromJSON(userDataPath);
     migrateExpenseTable();
     migrateProductTable();
+    migrateSalesTable();
 
     // Security: Clear active session on startup to force login
     clearActiveSession();
@@ -82,6 +83,13 @@ function migrateProductTable() {
     }
 }
 
+function migrateSalesTable() {
+    try {
+        db.prepare("ALTER TABLE sales ADD COLUMN cashier TEXT").run();
+        console.log('Migrated sales table: Added cashier column.');
+    } catch (err) { }
+}
+
 function createTables() {
     const schema = `
         CREATE TABLE IF NOT EXISTS products (
@@ -114,8 +122,9 @@ function createTables() {
             customerInfo TEXT,
             paymentMethod TEXT,
             status TEXT DEFAULT 'completed',
-            voidReason TEXT
-        );
+            voidReason TEXT,
+            cashier TEXT
+        );`
 
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
@@ -347,7 +356,7 @@ function deleteProduct(id) {
 }
 
 function addSale(sale) {
-    const stmt = db.prepare('INSERT INTO sales (id, total, subtotal, discount, taxAmount, taxRate, billDiscountPercentage, deliveryFee, timestamp, date, items, customerInfo, paymentMethod, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const stmt = db.prepare('INSERT INTO sales (id, total, subtotal, discount, taxAmount, taxRate, billDiscountPercentage, deliveryFee, timestamp, date, items, customerInfo, paymentMethod, status, cashier) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const id = Date.now().toString();
     const date = new Date().toISOString();
     // Ensure items is a string
@@ -369,7 +378,8 @@ function addSale(sale) {
         itemsStr,
         customerInfoStr,
         sale.paymentMethod,
-        sale.status
+        sale.status,
+        sale.cashier || 'Admin'
     );
     return result.changes > 0;
 }

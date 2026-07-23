@@ -30,6 +30,7 @@ const Reports = () => {
     const [dateFilter, setDateFilter] = useState('thisMonth'); // today, yesterday, thisWeek, thisMonth, lastMonth, thisYear, all, custom
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
+    const [cashierFilter, setCashierFilter] = useState('all');
 
     // Preview Modal State
     const [showPreviewModal, setShowPreviewModal] = useState(false);
@@ -111,7 +112,19 @@ const Reports = () => {
     };
 
     // Filtered Datasets
-    const filteredSales = useMemo(() => sales.filter(s => filterByDateRange(s.timestamp)), [sales, dateFilter, startDate, endDate]);
+    const cashierNames = useMemo(() => {
+        const names = sales.map(s => s.cashier).filter(Boolean);
+        return ['all', ...Array.from(new Set(names))];
+    }, [sales]);
+
+    const filteredSales = useMemo(() => {
+        let list = sales.filter(s => filterByDateRange(s.timestamp));
+        if (cashierFilter && cashierFilter !== 'all') {
+            list = list.filter(s => s.cashier === cashierFilter);
+        }
+        return list;
+    }, [sales, dateFilter, startDate, endDate, cashierFilter]);
+
     const filteredExpenses = useMemo(() => expenses.filter(e => filterByDateRange(e.timestamp || e.date)), [expenses, dateFilter, startDate, endDate]);
     const filteredPOs = useMemo(() => purchaseOrders.filter(po => filterByDateRange(po.timestamp)), [purchaseOrders, dateFilter, startDate, endDate]);
     const filteredAdjustments = useMemo(() => adjustments.filter(a => filterByDateRange(a.timestamp)), [adjustments, dateFilter, startDate, endDate]);
@@ -222,10 +235,11 @@ const Reports = () => {
 
             // Generate Content according to report type
             if (reportType === 'sales') {
-                const cols = ['Date', 'Sale ID', 'Payment Method', 'Items Count', 'Total (LKR)'];
+                const cols = ['Date', 'Sale ID', 'Cashier', 'Payment Method', 'Items Count', 'Total (LKR)'];
                 const rows = filteredSales.map(s => [
                     new Date(s.timestamp).toLocaleString(),
                     `#${new Date(s.timestamp).getTime().toString().slice(-6)}`,
+                    s.cashier || 'Admin',
                     (s.paymentMethod || 'Cash').toUpperCase(),
                     s.items?.length || 0,
                     `LKR ${(parseFloat(s.total) || 0).toFixed(2)}`
@@ -398,6 +412,7 @@ const Reports = () => {
             if (reportType === 'sales') {
                 dataRows = filteredSales.map(s => ({
                     'Date & Time': new Date(s.timestamp).toLocaleString(),
+                    'Cashier': s.cashier || 'Admin',
                     'Payment Method': (s.paymentMethod || 'Cash').toUpperCase(),
                     'Items Count': s.items?.length || 0,
                     'Total Amount (LKR)': parseFloat(s.total) || 0
@@ -621,6 +636,25 @@ const Reports = () => {
                         </div>
                     </div>
                 )}
+
+                {(reportType === 'sales' || reportType === 'pnl') && cashierNames.length > 1 && (
+                    <div className="flex items-center gap-4 pt-3 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">Filter by Cashier:</span>
+                            <select
+                                value={cashierFilter}
+                                onChange={(e) => setCashierFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
+                            >
+                                {cashierNames.map(name => (
+                                    <option key={name} value={name}>
+                                        {name === 'all' ? 'All Cashiers' : name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                )}
             </div>
 
             {/* Summary KPI Cards Grid */}
@@ -748,6 +782,7 @@ const Reports = () => {
                                     <>
                                         <th className="p-4">Date & Time</th>
                                         <th className="p-4">Order ID</th>
+                                        <th className="p-4">Cashier</th>
                                         <th className="p-4">Payment</th>
                                         <th className="p-4">Items</th>
                                         <th className="p-4 text-right">Total Amount</th>
@@ -803,6 +838,7 @@ const Reports = () => {
                                 <tr key={idx} className="hover:bg-gray-50/50">
                                     <td className="p-4">{new Date(s.timestamp).toLocaleString()}</td>
                                     <td className="p-4 font-mono font-bold">#{new Date(s.timestamp).getTime().toString().slice(-6)}</td>
+                                    <td className="p-4 font-semibold text-gray-600">{s.cashier || 'Admin'}</td>
                                     <td className="p-4 uppercase">{s.paymentMethod || 'Cash'}</td>
                                     <td className="p-4">{s.items?.length || 0} items</td>
                                     <td className="p-4 text-right font-bold text-gray-900">Rs {(parseFloat(s.total) || 0).toFixed(2)}</td>
@@ -947,6 +983,7 @@ const Reports = () => {
                                                 <>
                                                     <th className="p-2">Date</th>
                                                     <th className="p-2">Order</th>
+                                                    <th className="p-2">Cashier</th>
                                                     <th className="p-2">Payment</th>
                                                     <th className="p-2 text-right">Amount (LKR)</th>
                                                 </>
@@ -998,6 +1035,7 @@ const Reports = () => {
                                             <tr key={idx}>
                                                 <td className="p-2">{new Date(s.timestamp).toLocaleDateString()}</td>
                                                 <td className="p-2">#{new Date(s.timestamp).getTime().toString().slice(-6)}</td>
+                                                <td className="p-2">{s.cashier || 'Admin'}</td>
                                                 <td className="p-2">{s.paymentMethod || 'Cash'}</td>
                                                 <td className="p-2 text-right font-bold">Rs {(parseFloat(s.total) || 0).toFixed(2)}</td>
                                             </tr>
