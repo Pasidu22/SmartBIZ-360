@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Truck, AlertTriangle, Plus, Trash2, Edit, Save, Check, X, ClipboardList, Users, PackageOpen, Download, Sparkles, Printer } from 'lucide-react';
-import { getSuppliers, addSupplier, updateSupplier, deleteSupplier, getPurchaseOrders, addPurchaseOrder, receivePurchaseOrder, deletePurchaseOrder, getProducts, getSettings } from '../services/db';
+import { getSuppliers, addSupplier, updateSupplier, deleteSupplier, getPurchaseOrders, addPurchaseOrder, receivePurchaseOrder, deletePurchaseOrder, getProducts, getSettings, paySupplierCredit, getSupplierTransactions } from '../services/db';
 import * as aiService from '../services/aiService';
 import { showConfirm, printReceipt, saveAndShareFile, showToast } from '../services/nativeService';
 import POReceipt from '../components/POReceipt';
@@ -32,6 +32,11 @@ const Procurement = () => {
     // PO Printing State
     const [showPrintModal, setShowPrintModal] = useState(false);
     const [printPo, setPrintPo] = useState(null);
+
+    // Supplier Credit & Payments State
+    const [receiveModal, setReceiveModal] = useState({ show: false, poId: null, isCredit: false, paymentMethod: 'cash' });
+    const [payModal, setPayModal] = useState({ show: false, supplier: null, amount: '', paymentMethod: 'cash' });
+    const [ledgerModal, setLedgerModal] = useState({ show: false, supplier: null, transactions: [] });
 
     useEffect(() => {
         loadData();
@@ -76,8 +81,9 @@ const Procurement = () => {
     const handleSaveSupplier = async () => {
         if (!supForm.name) return alert('Supplier name is required');
         
-        if (supForm.id) {
-            await updateSupplier(supForm);
+        const finalId = supForm.id || (supForm._id ? supForm._id.replace('supplier_', '') : null);
+        if (finalId) {
+            await updateSupplier({ ...supForm, id: finalId });
         } else {
             await addSupplier(supForm);
         }
@@ -92,10 +98,20 @@ const Procurement = () => {
         setShowSupForm(true);
     };
 
-    const handleDeleteSupplier = async (id) => {
+    const handleDeleteSupplier = async (sup) => {
+        if (sup.outstandingBalance > 0) {
+            return alert(t('cannotDeleteSupplierWithBalance') || 'Cannot delete supplier with an active outstanding balance!');
+        }
+        const finalId = sup.id || sup._id;
         if (await showConfirm(t('deleteSupplierConfirmTitle') || 'Delete Supplier?', t('deleteSupplierConfirmDesc') || 'Are you sure you want to delete this supplier?')) {
-            await deleteSupplier(id);
-            loadData();
+            try {
+                await deleteSupplier(finalId);
+                showToast(t('supplierDeleted') || 'Supplier deleted successfully!');
+                loadData();
+            } catch (e) {
+                console.error("Failed to delete supplier:", e);
+                alert("Error deleting supplier: " + e.message);
+            }
         }
     };
 
@@ -145,15 +161,50 @@ const Procurement = () => {
         loadData();
     };
 
-    const handleReceivePO = async (poId) => {
-        if (await showConfirm(t('markAsReceived') || 'Mark as Received?', t('markReceivedConfirm') || 'This will increment product stock and log an expense. Proceed?')) {
-            const res = await receivePurchaseOrder(poId);
-            if (res.success) {
-                alert('Purchase Order Received successfully!');
-                loadData();
-            } else {
-                alert('Error: ' + res.error);
-            }
+    const handleReceivePO = (poId) => {
+        setReceiveModal({ show: true, poId: poId, isCredit: false, paymentMethod: 'cash' });
+    };
+
+    const handleConfirmReceivePO = async () => {
+        const { poId, isCredit, paymentMethod } = receiveModal;
+        const res = await receivePurchaseOrder(poId, paymentMethod, isCredit);
+        if (res.success) {
+            showToast(t('poReceivedSuccess') || 'Purchase Order Received successfully!');
+            setReceiveModal({ show: false, poId: null, isCredit: false, paymentMethod: 'cash' });
+            loadData();
+        } else {
+            alert('Error: ' + res.error);
+        }
+    };
+
+    const handleOpenPayCredit = (sup) => {
+        setPayModal({ show: true, supplier: sup, amount: '', paymentMethod: 'cash' });
+    };
+
+    const handleConfirmPayCredit = async () => {
+        const { supplier, amount, paymentMethod } = payModal;
+        const parsed = parseFloat(amount);
+        if (isNaN(parsed) || parsed <= 0) return alert('Enter a valid amount');
+        if (parsed > (supplier.outstandingBalance || 0)) return alert('Amount exceeds outstanding balance');
+
+        const res = await paySupplierCredit(supplier.id, parsed, paymentMethod);
+        if (res.success) {
+            showToast(t('paymentRecorded') || 'Payment recorded successfully!');
+            setPayModal({ show: false, supplier: null, amount: '', paymentMethod: 'cash' });
+            loadData();
+        } else {
+            alert('Error: ' + res.error);
+        }
+    };
+
+    const handleOpenLedger = async (sup) => {
+        setLedgerModal({ show: true, supplier: sup, transactions: [], loading: true });
+        try {
+            const txns = await getSupplierTransactions(sup.id);
+            setLedgerModal({ show: true, supplier: sup, transactions: txns || [], loading: false });
+        } catch (e) {
+            console.error("Error loading supplier ledger:", e);
+            setLedgerModal({ show: true, supplier: sup, transactions: [], loading: false });
         }
     };
 
@@ -262,17 +313,13 @@ const Procurement = () => {
             <div className="flex justify-between items-end">
                 <div>
                     <div className="flex flex-col">
-                        <span className="text-[10px] font-black tracking-widest text-blue-600 uppercase mb-0.5 flex items-center gap-1 opacity-80">✨ SMARTBIZ AI</span>
                         <h1 className="text-2xl font-black text-gray-800 flex items-center gap-3 tracking-tight">
-                        <div className="p-2 bg-blue-500/10 text-blue-600 rounded-xl">
-                            <Truck size={28} />
-                        </div>
-                        {t('procurement') || "Procurement"}
-                    </h1>
+                            <div className="p-2 bg-blue-500/10 text-blue-600 rounded-xl">
+                                <Truck size={28} />
+                            </div>
+                            {t('procurement') || "Procurement"}
+                        </h1>
                     </div>
-                    <p className="text-gray-500 mt-1 font-medium text-sm">
-                        {t('procurementDesc')}
-                    </p>
                 </div>
             </div>
 
@@ -377,12 +424,39 @@ const Procurement = () => {
                                                 <h3 className="font-bold text-lg text-gray-800">{sup.name}</h3>
                                                 <div className="flex gap-1">
                                                     <button onClick={()=>handleEditSupplier(sup)} className="text-blue-500 hover:bg-blue-50 p-1 rounded"><Edit size={16}/></button>
-                                                    <button onClick={()=>handleDeleteSupplier(sup.id)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16}/></button>
+                                                    <button onClick={()=>handleDeleteSupplier(sup)} className="text-red-500 hover:bg-red-50 p-1 rounded"><Trash2 size={16}/></button>
                                                 </div>
                                             </div>
                                             <p className="text-sm text-gray-600">{sup.phone}</p>
                                             <p className="text-sm text-gray-600">{sup.email}</p>
                                             <p className="text-sm text-gray-600 mt-2">{sup.address}</p>
+                                            
+                                            <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+                                                <div>
+                                                    <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">{t('outstandingBalance') || 'Outstanding Balance'}</span>
+                                                    <span className={`font-black text-sm ${sup.outstandingBalance > 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                                                        Rs {(sup.outstandingBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                    </span>
+                                                </div>
+                                                <div className="flex gap-1">
+                                                    <button
+                                                        onClick={() => handleOpenLedger(sup)}
+                                                        className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-all"
+                                                        title={t('viewLedger') || 'View Ledger'}
+                                                    >
+                                                        <ClipboardList size={16} />
+                                                    </button>
+                                                    {sup.outstandingBalance > 0 && (
+                                                        <button
+                                                            onClick={() => handleOpenPayCredit(sup)}
+                                                            className="px-2.5 py-1.5 bg-red-600 text-white font-bold text-[10px] rounded-lg hover:bg-red-700 shadow-sm shadow-red-500/10 transition-all flex items-center gap-1"
+                                                        >
+                                                            <Check size={10} />
+                                                            <span>{t('pay') || 'Pay'}</span>
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </div>
                                     ))}
                                 </div>
@@ -415,18 +489,28 @@ const Procurement = () => {
                                 </div>
 
                                 <div className="mb-4">
-                                    <label className="block text-sm font-bold text-gray-700 mb-2">{t('orderItems')}</label>
-                                    {poForm.items.map((item, index) => (
-                                        <div key={index} className="flex gap-2 mb-2 items-center">
-                                            <select value={item.id} onChange={e=>handlePoItemChange(index, 'id', e.target.value)} className="flex-1 p-2 border rounded-lg text-sm">
-                                                <option value="">{t('selectProductMaterial')}</option>
-                                                {products.filter(p => !!p.isRawMaterial || !!p.isResell).map(p => <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>)}
-                                            </select>
-                                            <input type="number" min="0" step="0.01" value={item.qty} onChange={e=>handlePoItemChange(index, 'qty', e.target.value)} className="w-24 p-2 border rounded-lg text-sm" placeholder={t('qty')}/>
-                                            <input type="number" min="0" step="0.01" value={item.cost} onChange={e=>handlePoItemChange(index, 'cost', e.target.value)} className="w-32 p-2 border rounded-lg text-sm" placeholder={t('unitCost')}/>
-                                            <button onClick={()=>handleRemovePoItem(index)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg"><Trash2 size={18}/></button>
-                                        </div>
-                                    ))}
+                                     <label className="block text-sm font-bold text-gray-700 mb-2">{t('orderItems')}</label>
+                                     
+                                     {poForm.items.length > 0 && (
+                                         <div className="flex gap-2 mb-1 px-1 text-xs font-bold text-gray-500 uppercase tracking-wider">
+                                             <div className="flex-1">{t('item')}</div>
+                                             <div className="w-24 text-center">{t('qty')}</div>
+                                             <div className="w-32 text-right pr-2">{t('unitCost')}</div>
+                                             <div className="w-[34px]"></div>
+                                         </div>
+                                     )}
+
+                                     {poForm.items.map((item, index) => (
+                                         <div key={index} className="flex gap-2 mb-2 items-center">
+                                             <select value={item.id} onChange={e=>handlePoItemChange(index, 'id', e.target.value)} className="flex-1 p-2 border rounded-lg text-sm font-medium text-gray-700 bg-white">
+                                                 <option value="">{t('selectProductMaterial')}</option>
+                                                 {products.filter(p => !!p.isRawMaterial || !!p.isResell).map(p => <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>)}
+                                             </select>
+                                             <input type="number" min="0" step="0.01" value={item.qty} onChange={e=>handlePoItemChange(index, 'qty', e.target.value)} className="w-24 p-2 border rounded-lg text-sm text-center" placeholder={t('qty')}/>
+                                             <input type="number" min="0" step="0.01" value={item.cost} onChange={e=>handlePoItemChange(index, 'cost', e.target.value)} className="w-32 p-2 border rounded-lg text-sm text-right font-mono" placeholder={t('unitCost')}/>
+                                             <button onClick={()=>handleRemovePoItem(index)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg shrink-0" title={t('deleteItem') || 'Delete Item'}><Trash2 size={18}/></button>
+                                         </div>
+                                     ))}
                                     <button onClick={handleAddPoItem} className="text-blue-600 text-sm font-bold hover:underline mt-1">+ {t('addItem')}</button>
                                 </div>
 
@@ -526,6 +610,229 @@ const Procurement = () => {
             )}
 
             {/* PO Print Modal Overlay */}
+            {/* Receive PO Modal Overlay */}
+            {receiveModal.show && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col">
+                        <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                            <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
+                                <PackageOpen className="text-blue-600" />
+                                {t('receivePO') || 'Receive Purchase Order'}
+                            </h3>
+                            <button onClick={() => setReceiveModal({ show: false, poId: null, isCredit: false, paymentMethod: 'cash' })} className="text-gray-400 hover:text-red-500">
+                                <X size={24} />
+                            </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <p className="text-sm text-gray-500 font-medium">
+                                {t('receivePoConfirmText') || 'Specify how this purchase was funded. Received items will be added to your inventory immediately.'}
+                            </p>
+                            
+                            <div className="space-y-2">
+                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">{t('paymentStatus') || 'Payment Status'}</label>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setReceiveModal({ ...receiveModal, isCredit: false })}
+                                        className={`p-3 rounded-2xl border font-bold text-sm flex flex-col items-center gap-1.5 transition-all ${
+                                            !receiveModal.isCredit
+                                                ? 'border-blue-600 bg-blue-50/50 text-blue-600'
+                                                : 'border-gray-200 hover:bg-gray-50 text-gray-600'
+                                        }`}
+                                    >
+                                        <Check size={18} />
+                                        <span>{t('paid') || 'Paid (Immediate)'}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setReceiveModal({ ...receiveModal, isCredit: true })}
+                                        className={`p-3 rounded-2xl border font-bold text-sm flex flex-col items-center gap-1.5 transition-all ${
+                                            receiveModal.isCredit
+                                                ? 'border-purple-600 bg-purple-50/50 text-purple-600'
+                                                : 'border-gray-200 hover:bg-gray-50 text-gray-600'
+                                        }`}
+                                    >
+                                        <AlertTriangle size={18} />
+                                        <span>{t('onCredit') || 'On Credit (Unpaid)'}</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {!receiveModal.isCredit && (
+                                <div className="space-y-1.5 animate-fadeIn">
+                                    <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">{t('paymentMethod') || 'Payment Method'}</label>
+                                    <select
+                                        value={receiveModal.paymentMethod}
+                                        onChange={(e) => setReceiveModal({ ...receiveModal, paymentMethod: e.target.value })}
+                                        className="w-full p-3 border border-gray-200 rounded-2xl font-semibold outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                                    >
+                                        <option value="cash">{t('cash') || 'Cash'}</option>
+                                        <option value="bank">{t('bankTransfer') || 'Bank Transfer'}</option>
+                                        <option value="card">{t('card') || 'Card'}</option>
+                                    </select>
+                                </div>
+                            )}
+                        </div>
+                        <div className="p-5 border-t border-gray-100 flex justify-end gap-3 bg-gray-50">
+                            <button
+                                onClick={() => setReceiveModal({ show: false, poId: null, isCredit: false, paymentMethod: 'cash' })}
+                                className="px-5 py-2.5 text-gray-500 hover:text-gray-700 font-bold text-sm rounded-xl transition-colors"
+                            >
+                                {t('cancel') || 'Cancel'}
+                            </button>
+                            <button
+                                onClick={handleConfirmReceivePO}
+                                className="px-6 py-2.5 bg-blue-600 text-white font-bold text-sm rounded-xl hover:bg-blue-700 shadow-md shadow-blue-500/10 transition-all flex items-center gap-2"
+                            >
+                                <Check size={18} />
+                                {t('confirm') || 'Confirm'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Record Supplier Payment Modal Overlay */}
+            {payModal.show && payModal.supplier && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col">
+                        <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                            <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
+                                <Plus className="text-green-600" />
+                                {t('paySupplier') || 'Record Supplier Payment'}
+                            </h3>
+                            <button onClick={() => setPayModal({ show: false, supplier: null, amount: '', paymentMethod: 'cash' })} className="text-gray-400 hover:text-red-500">
+                                <X size={24} />
+                            </button>
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <div>
+                                <span className="text-xs text-gray-400 font-bold uppercase tracking-wider block">{t('supplier') || 'Supplier'}</span>
+                                <span className="font-black text-gray-700 text-sm">{payModal.supplier.name}</span>
+                            </div>
+                            <div>
+                                <span className="text-xs text-gray-400 font-bold uppercase tracking-wider block">{t('outstandingBalance') || 'Outstanding Balance'}</span>
+                                <span className="font-black text-red-600 text-sm">Rs {(payModal.supplier.outstandingBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">{t('paymentAmount') || 'Payment Amount (LKR)'}</label>
+                                <input
+                                    type="number"
+                                    min="0.01"
+                                    step="0.01"
+                                    value={payModal.amount}
+                                    onChange={(e) => setPayModal({ ...payModal, amount: e.target.value })}
+                                    className="w-full p-3 border border-gray-200 rounded-2xl font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                                    placeholder="Enter amount to pay"
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider">{t('paymentMethod') || 'Payment Method'}</label>
+                                <select
+                                    value={payModal.paymentMethod}
+                                    onChange={(e) => setPayModal({ ...payModal, paymentMethod: e.target.value })}
+                                    className="w-full p-3 border border-gray-200 rounded-2xl font-semibold outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+                                >
+                                    <option value="cash">{t('cash') || 'Cash'}</option>
+                                    <option value="bank">{t('bankTransfer') || 'Bank Transfer'}</option>
+                                    <option value="card">{t('card') || 'Card'}</option>
+                                </select>
+                             </div>
+                        </div>
+                        <div className="p-5 border-t border-gray-100 flex justify-end gap-3 bg-gray-50">
+                            <button
+                                onClick={() => setPayModal({ show: false, supplier: null, amount: '', paymentMethod: 'cash' })}
+                                className="px-5 py-2.5 text-gray-500 hover:text-gray-700 font-bold text-sm rounded-xl transition-colors"
+                            >
+                                {t('cancel') || 'Cancel'}
+                            </button>
+                            <button
+                                onClick={handleConfirmPayCredit}
+                                className="px-6 py-2.5 bg-green-600 text-white font-bold text-sm rounded-xl hover:bg-green-700 shadow-md shadow-green-500/10 transition-all flex items-center gap-2"
+                            >
+                                <Check size={18} />
+                                {t('recordPayment') || 'Record Payment'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Supplier Ledger Modal Overlay */}
+            {ledgerModal.show && ledgerModal.supplier && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4">
+                    <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col h-[75vh]">
+                        <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                            <h3 className="font-bold text-gray-800 text-lg flex items-center gap-2">
+                                <ClipboardList className="text-blue-600" />
+                                {t('supplierLedger') || 'Supplier Ledger History'}
+                            </h3>
+                            <button onClick={() => setLedgerModal({ show: false, supplier: null, transactions: [] })} className="text-gray-400 hover:text-red-500">
+                                <X size={24} />
+                            </button>
+                        </div>
+                        <div className="p-6 bg-gray-50/50 flex-1 overflow-y-auto custom-scrollbar space-y-4">
+                            <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                                <div>
+                                    <span className="text-xs text-gray-400 font-bold uppercase tracking-wider block">{t('supplier') || 'Supplier'}</span>
+                                    <span className="font-black text-gray-800 text-sm">{ledgerModal.supplier.name}</span>
+                                </div>
+                                <div className="text-right">
+                                    <span className="text-xs text-gray-400 font-bold uppercase tracking-wider block">{t('outstandingBalance') || 'Outstanding Balance'}</span>
+                                    <span className={`font-black text-sm ${ledgerModal.supplier.outstandingBalance > 0 ? 'text-red-600' : 'text-gray-500'}`}>
+                                        Rs {(ledgerModal.supplier.outstandingBalance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {ledgerModal.loading ? (
+                                <div className="flex flex-col items-center py-10">
+                                    <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mb-3"></div>
+                                    <p className="text-gray-500 font-semibold text-sm">{t('loading') || 'Loading Ledger...'}</p>
+                                </div>
+                            ) : ledgerModal.transactions.length === 0 ? (
+                                <div className="text-center py-10 bg-white rounded-2xl border border-dashed border-gray-200">
+                                    <p className="text-gray-400 font-bold text-sm">{t('noTransactions') || 'No ledger transactions recorded yet.'}</p>
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    {ledgerModal.transactions.map((tx) => (
+                                        <div key={tx._id} className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex justify-between items-center">
+                                            <div className="space-y-1">
+                                                <div className="flex items-center gap-2">
+                                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                                                        tx.txType === 'purchase' ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-green-50 text-green-600 border border-green-100'
+                                                    }`}>
+                                                        {tx.txType === 'purchase' ? (t('purchase') || 'Purchase') : (t('payment') || 'Payment')}
+                                                    </span>
+                                                    {tx.paymentMethod && (
+                                                        <span className="text-[10px] font-bold text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded uppercase">{tx.paymentMethod}</span>
+                                                    )}
+                                                </div>
+                                                <span className="text-xs text-gray-400 font-bold block">{new Date(tx.timestamp).toLocaleString()}</span>
+                                                {tx.poId && (
+                                                    <span className="text-[10px] text-gray-500 font-bold block">PO ID: #{tx.poId}</span>
+                                                )}
+                                            </div>
+                                            <div className="text-right">
+                                                <span className={`font-black text-sm ${tx.txType === 'purchase' ? 'text-red-600' : 'text-green-600'}`}>
+                                                    {tx.txType === 'purchase' ? '+' : '-'} Rs {tx.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        <div className="p-4 border-t border-gray-100 flex justify-end bg-gray-50">
+                            <button onClick={() => setLedgerModal({ show: false, supplier: null, transactions: [] })} className="px-6 py-2 bg-gray-800 text-white font-bold rounded-xl hover:bg-gray-700 text-sm">
+                                {t('close') || 'Close'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {showPrintModal && printPo && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[2000] flex items-center justify-center p-4 no-print">
                     <div className="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col h-[90vh]">

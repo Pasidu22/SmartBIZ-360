@@ -47,9 +47,9 @@ const UserManagement = () => {
 
         try {
             if (editingUser) {
-                await db.updateUser({ ...editingUser, ...formData });
+                await db.updateUser({ ...editingUser, ...formData, role: 'Staff' });
             } else {
-                await db.addUser(formData);
+                await db.addUser({ ...formData, role: 'Staff' });
             }
             setIsModalOpen(false);
             setEditingUser(null);

@@ -1208,7 +1208,7 @@ export const getSuppliers = async () => {
             startkey: 'supplier_',
             endkey: 'supplier_\uffff'
         });
-        return result.rows.map(r => r.doc);
+        return result.rows.map(r => r.doc).filter(doc => doc.type === 'supplier');
     } catch (e) {
         console.error("getSuppliers failed", e);
         return [];
@@ -1227,13 +1227,15 @@ export const addSupplier = async (supplier) => {
 };
 
 export const updateSupplier = async (supplier) => {
-    return await db.upsert(`supplier_${supplier.id}`, (doc) => {
-        return { ...doc, ...supplier };
+    const id = supplier.id || (supplier._id ? supplier._id.replace('supplier_', '') : '');
+    return await db.upsert(`supplier_${id}`, (doc) => {
+        return { ...doc, ...supplier, id };
     });
 };
 
 export const deleteSupplier = async (id) => {
-    const doc = await db.get(`supplier_${id}`);
+    const docId = id.startsWith('supplier_') ? id : `supplier_${id}`;
+    const doc = await db.get(docId);
     return await db.remove(doc);
 };
 
@@ -1282,26 +1284,43 @@ export const deletePurchaseOrder = async (poId) => {
     }
 };
 
-export const receivePurchaseOrder = async (poId) => {
+export const receivePurchaseOrder = async (poId, paymentMethod = 'cash', isCredit = false) => {
     try {
         const poDoc = await db.get(`po_${poId}`);
         if (poDoc.status === 'Received') {
             return { success: false, error: 'Already received' };
         }
 
-        // 1. Increment product stocks
+        // 1. Increment product stocks & update unit cost using Weighted Average Cost (WAC)
         const updateTasks = [];
         for (const item of poDoc.items) {
             try {
                 const prod = await db.get(`product_${item.id}`);
-                if (!!prod.trackStock) {
-                    updateTasks.push({
-                        id: `product_${item.id}`,
-                        update: (doc) => ({ ...doc, stock: (doc.stock || 0) + item.qty })
-                    });
-                }
+                updateTasks.push({
+                    id: `product_${item.id}`,
+                    update: (doc) => {
+                        const currentStock = doc.stock || 0;
+                        const currentCost = doc.cost || 0;
+                        
+                        let newStock = currentStock;
+                        if (!!doc.trackStock) {
+                            newStock = currentStock + item.qty;
+                        }
+                        
+                        let newCost = item.cost;
+                        if (!!doc.trackStock && currentStock > 0) {
+                            newCost = ((currentStock * currentCost) + (item.qty * item.cost)) / newStock;
+                        }
+                        
+                        return {
+                            ...doc,
+                            stock: newStock,
+                            cost: parseFloat(newCost.toFixed(2))
+                        };
+                    }
+                });
             } catch (e) {
-                console.warn(`Product ${item.id} not found to increment stock.`);
+                console.warn(`Product ${item.id} not found to increment stock and update cost.`);
             }
         }
         
@@ -1309,7 +1328,7 @@ export const receivePurchaseOrder = async (poId) => {
             await db.upsert(task.id, task.update);
         }
 
-        // 2. Add an expense record
+        // 2. Add an expense record with payment status
         const expenseDoc = {
             _id: `expense_po_${poId}`,
             type: 'expense',
@@ -1317,17 +1336,111 @@ export const receivePurchaseOrder = async (poId) => {
             amount: poDoc.totalCost,
             category: 'Procurement',
             description: `Purchase Order Received: ${poDoc.supplierName || 'Unknown Supplier'} (PO #${poId})`,
+            paymentStatus: isCredit ? 'unpaid' : 'paid',
+            paymentMethod: isCredit ? 'credit' : paymentMethod,
             timestamp: new Date().toISOString()
         };
         await db.put(expenseDoc);
 
-        // 3. Mark PO as Received
-        await db.upsert(`po_${poId}`, (doc) => ({ ...doc, status: 'Received', receivedAt: new Date().toISOString() }));
+        // 3. Handle Supplier Outstanding Credit if applicable
+        if (isCredit && poDoc.supplierId) {
+            // Update Supplier Balance
+            await db.upsert(`supplier_${poDoc.supplierId}`, (doc) => ({
+                ...doc,
+                outstandingBalance: (doc.outstandingBalance || 0) + poDoc.totalCost
+            }));
+
+            // Log Supplier Transaction
+            const txId = Date.now().toString() + Math.random().toString(36).substring(2, 7);
+            const txDoc = {
+                _id: `supplier_tx_${txId}`,
+                type: 'supplier_transaction',
+                id: txId,
+                supplierId: poDoc.supplierId,
+                amount: poDoc.totalCost,
+                txType: 'purchase',
+                poId: poId,
+                timestamp: new Date().toISOString()
+            };
+            await db.put(txDoc);
+        }
+
+        // 4. Mark PO as Received
+        await db.upsert(`po_${poId}`, (doc) => ({
+            ...doc,
+            status: 'Received',
+            receivedAt: new Date().toISOString(),
+            paymentStatus: isCredit ? 'Credit' : 'Paid',
+            paymentMethod: isCredit ? 'Credit' : paymentMethod
+        }));
 
         return { success: true };
     } catch (e) {
         console.error("receivePurchaseOrder failed", e);
         return { success: false, error: e.message };
+    }
+};
+
+export const paySupplierCredit = async (supplierId, amount, paymentMethod) => {
+    try {
+        const supplier = await db.get(`supplier_${supplierId}`);
+        
+        // 1. Decrement supplier outstanding balance
+        await db.upsert(`supplier_${supplierId}`, (doc) => ({
+            ...doc,
+            outstandingBalance: Math.max(0, (doc.outstandingBalance || 0) - amount)
+        }));
+
+        // 2. Add an expense record for the payment
+        const expenseId = Date.now().toString() + Math.random().toString(36).substring(2, 7);
+        const expenseDoc = {
+            _id: `expense_supplier_pay_${expenseId}`,
+            type: 'expense',
+            id: expenseId,
+            amount: amount,
+            category: 'Supplier Payment',
+            description: `Paid Supplier: ${supplier.name || 'Unknown Supplier'}`,
+            paymentStatus: 'paid',
+            paymentMethod: paymentMethod,
+            timestamp: new Date().toISOString()
+        };
+        await db.put(expenseDoc);
+
+        // 3. Log Supplier Transaction
+        const txId = Date.now().toString() + Math.random().toString(36).substring(2, 7);
+        const txDoc = {
+            _id: `supplier_tx_${txId}`,
+            type: 'supplier_transaction',
+            id: txId,
+            supplierId: supplierId,
+            amount: amount,
+            txType: 'payment',
+            paymentMethod: paymentMethod,
+            timestamp: new Date().toISOString()
+        };
+        await db.put(txDoc);
+
+        return { success: true };
+    } catch (e) {
+        console.error("paySupplierCredit failed", e);
+        return { success: false, error: e.message };
+    }
+};
+
+export const getSupplierTransactions = async (supplierId) => {
+    try {
+        const result = await db.allDocs({
+            include_docs: true,
+            startkey: 'supplier_tx_',
+            endkey: 'supplier_tx_\uffff'
+        });
+        return result.rows
+            .map(r => r.doc)
+            .filter(doc => doc.supplierId === supplierId)
+            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    } catch (e) {
+        console.error("getSupplierTransactions failed", e);
+        return [];
     }
 };
 

@@ -49,8 +49,10 @@ const Receipt = ({ cart, total, subtotal, discount, billDiscountPercentage, taxA
                     <span>Date: {new Date(date).toLocaleDateString()}</span>
                     <span>Time: {new Date(date).toLocaleTimeString()}</span>
                 </div>
-                <div>Order ID: #{orderId}</div>
-                {cashier && <div>Cashier: <b>{cashier}</b></div>}
+                <div className="flex justify-between">
+                    <span>Order ID: #{orderId}</span>
+                    {cashier && <span>Cashier: <b>{cashier}</b></span>}
+                </div>
                 {paymentMethod && <div className="uppercase">Payment: <b>{paymentMethod}</b></div>}
             </div>
 

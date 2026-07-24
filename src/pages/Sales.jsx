@@ -2,27 +2,33 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useAuth } from '../contexts/AuthContext';
 import { generateReceiptPDF } from '../utils/receiptPDF';
-import { Calendar, Filter, Printer, Search, Download, FileText, FileSpreadsheet, Trash2, ShieldAlert } from 'lucide-react';
+import { Calendar, Filter, Printer, Search, Download, FileText, FileSpreadsheet, Trash2, ShieldAlert, Users } from 'lucide-react';
 import Receipt from '../components/Receipt';
 import { formatCurrency } from '../utils/formatters';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import * as db from '../services/db';
 
 const Sales = () => {
     const { t } = useLanguage();
     const { user, businessProfile } = useAuth();
+    
+    const isCashier = user && user.role !== 'Admin' && !!user.permissions;
+    const isAdmin = !isCashier;
+
     const [allSales, setAllSales] = useState([]);
     const [filteredSales, setFilteredSales] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filterType, setFilterType] = useState('all'); // all, date, month, year, range
     const [activeTab, setActiveTab] = useState('completed'); // completed, reversed
     const [selectedCashierFilter, setSelectedCashierFilter] = useState('all');
+    const [adminUsername, setAdminUsername] = useState('Admin');
 
     const cashierNames = useMemo(() => {
-        const names = allSales.map(s => s.cashier).filter(Boolean);
+        const names = allSales.map(s => s.cashier || adminUsername).filter(Boolean);
         return ['all', ...Array.from(new Set(names))];
-    }, [allSales]);
+    }, [allSales, adminUsername]);
 
     // Filter Inputs
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -42,6 +48,21 @@ const Sales = () => {
     const [isSubmittingVoid, setIsSubmittingVoid] = useState(false);
 
     useEffect(() => {
+        const loadAdminUser = async () => {
+            try {
+                const users = await db.getAllUsers();
+                const admin = users.find(u => u.role === 'Admin' || !u.permissions) || users[0];
+                if (admin) {
+                    setAdminUsername(admin.username);
+                }
+            } catch (e) {
+                console.error(e);
+            }
+        };
+        loadAdminUser();
+    }, []);
+
+    useEffect(() => {
         if (user) {
             loadSales();
         }
@@ -57,8 +78,9 @@ const Sales = () => {
             let data = await window.api.getSales();
             
             // If cashier (non-admin), restrict to their own sales only
-            if (user && user.role !== 'Admin') {
-                data = (data || []).filter(s => s.cashier === user.username);
+            if (isCashier) {
+                const loggedInUser = (user?.username || '').trim().toLowerCase();
+                data = (data || []).filter(s => (s.cashier || '').trim().toLowerCase() === loggedInUser);
             }
 
             // Sort by date descending (newest first)
@@ -86,13 +108,13 @@ const Sales = () => {
             results = results.filter(sale =>
                 (sale.id && sale.id.toString().includes(searchTerm)) ||
                 (new Date(sale.timestamp).getTime().toString().includes(searchTerm)) ||
-                (sale.cashier && sale.cashier.toLowerCase().includes(searchTerm.toLowerCase()))
+                ((sale.cashier || adminUsername).toLowerCase().includes(searchTerm.toLowerCase()))
             );
         }
 
         // Cashier filter for Admin
-        if (user?.role === 'Admin' && selectedCashierFilter !== 'all') {
-            results = results.filter(sale => sale.cashier === selectedCashierFilter);
+        if (isAdmin && selectedCashierFilter !== 'all') {
+            results = results.filter(sale => (sale.cashier || adminUsername) === selectedCashierFilter);
         }
 
         // 2. Date Filters
@@ -476,7 +498,7 @@ const Sales = () => {
                     </div>
 
                     {/* Cashier Filter for Admin */}
-                    {user?.role === 'Admin' && cashierNames.length > 1 && (
+                    {isAdmin && cashierNames.length > 1 && (
                         <div className="min-w-[160px]">
                             <label className="block text-xs font-bold text-gray-500 mb-1 uppercase tracking-wide">Cashier</label>
                             <div className="relative">
@@ -614,7 +636,7 @@ const Sales = () => {
                                                     )}
                                                 </td>
                                                 <td className="p-4 font-medium text-gray-700">
-                                                    {sale.cashier || 'Admin'}
+                                                    {sale.cashier || adminUsername}
                                                 </td>
                                                 <td className="p-4 text-gray-600">
                                                     {sale.items.length} {t('itemsCount')}
@@ -705,7 +727,7 @@ const Sales = () => {
                                     paymentMethod={printSale.paymentMethod}
                                     date={printSale.timestamp}
                                     orderId={new Date(printSale.timestamp).getTime().toString().slice(-6)}
-                                    cashier={printSale.cashier}
+                                    cashier={printSale.cashier || adminUsername}
                                 />
                             </div>
                         </div>

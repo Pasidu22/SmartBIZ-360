@@ -6,7 +6,7 @@ import {
     TrendingUp, TrendingDown, DollarSign, ShoppingCart, Package, Briefcase,
     Truck, AlertTriangle, FileSpreadsheet, RefreshCw
 } from 'lucide-react';
-import { getSales, getExpenses, getPurchaseOrders, getStockAdjustments, getProducts } from '../services/db';
+import { getSales, getExpenses, getPurchaseOrders, getStockAdjustments, getProducts, getAllUsers } from '../services/db';
 import { saveAndShareFile, showToast, printReceipt } from '../services/nativeService';
 import { formatCurrency, formatCompactCurrency, getDynamicFontSize } from '../utils/formatters';
 import jsPDF from 'jspdf';
@@ -31,6 +31,13 @@ const Reports = () => {
     const [startDate, setStartDate] = useState('');
     const [endDate, setEndDate] = useState('');
     const [cashierFilter, setCashierFilter] = useState('all');
+    const [adminUsername, setAdminUsername] = useState('Admin');
+    const [poStatusFilter, setPoStatusFilter] = useState('all'); // all, Pending, Received
+    const [poPaymentFilter, setPoPaymentFilter] = useState('all'); // all, Paid, Credit
+    const [paymentMethodFilter, setPaymentMethodFilter] = useState('all'); // all, cash, card, credit
+    const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('all'); // all, Utilities, Raw Materials etc
+    const [stockTypeFilter, setStockTypeFilter] = useState('all'); // all, finished, raw
+    const [wastageFilter, setWastageFilter] = useState('all'); // all, wastage, adjustment
 
     // Preview Modal State
     const [showPreviewModal, setShowPreviewModal] = useState(false);
@@ -42,18 +49,23 @@ const Reports = () => {
     const loadAllData = async () => {
         setLoading(true);
         try {
-            const [sData, eData, poData, adjData, pData] = await Promise.all([
+            const [sData, eData, poData, adjData, pData, uData] = await Promise.all([
                 getSales(),
                 getExpenses(),
                 getPurchaseOrders(),
                 getStockAdjustments(),
-                getProducts()
+                getProducts(),
+                getAllUsers()
             ]);
             setSales(sData || []);
             setExpenses(eData || []);
             setPurchaseOrders(poData || []);
             setAdjustments(adjData || []);
             setProducts(pData || []);
+            const admin = (uData || []).find(u => u.role === 'Admin' || !u.permissions) || (uData || [])[0];
+            if (admin) {
+                setAdminUsername(admin.username);
+            }
         } catch (err) {
             console.error("Error loading report data:", err);
             showToast("Error", "Failed to load report data");
@@ -113,21 +125,52 @@ const Reports = () => {
 
     // Filtered Datasets
     const cashierNames = useMemo(() => {
-        const names = sales.map(s => s.cashier).filter(Boolean);
+        const names = sales.map(s => s.cashier || adminUsername).filter(Boolean);
         return ['all', ...Array.from(new Set(names))];
-    }, [sales]);
+    }, [sales, adminUsername]);
 
     const filteredSales = useMemo(() => {
         let list = sales.filter(s => filterByDateRange(s.timestamp));
         if (cashierFilter && cashierFilter !== 'all') {
-            list = list.filter(s => s.cashier === cashierFilter);
+            list = list.filter(s => (s.cashier || adminUsername) === cashierFilter);
+        }
+        if (paymentMethodFilter && paymentMethodFilter !== 'all') {
+            list = list.filter(s => (s.paymentMethod || '').trim().toLowerCase() === paymentMethodFilter.trim().toLowerCase());
         }
         return list;
-    }, [sales, dateFilter, startDate, endDate, cashierFilter]);
+    }, [sales, dateFilter, startDate, endDate, cashierFilter, adminUsername, paymentMethodFilter]);
 
-    const filteredExpenses = useMemo(() => expenses.filter(e => filterByDateRange(e.timestamp || e.date)), [expenses, dateFilter, startDate, endDate]);
-    const filteredPOs = useMemo(() => purchaseOrders.filter(po => filterByDateRange(po.timestamp)), [purchaseOrders, dateFilter, startDate, endDate]);
-    const filteredAdjustments = useMemo(() => adjustments.filter(a => filterByDateRange(a.timestamp)), [adjustments, dateFilter, startDate, endDate]);
+    const expenseCategories = useMemo(() => {
+        const cats = new Set(expenses.map(e => e.category || 'Other'));
+        return ['all', ...Array.from(cats)];
+    }, [expenses]);
+
+    const filteredExpenses = useMemo(() => {
+        return expenses.filter(e => {
+            if (!filterByDateRange(e.timestamp || e.date)) return false;
+            if (expenseCategoryFilter !== 'all' && (e.category || 'Other') !== expenseCategoryFilter) return false;
+            return true;
+        });
+    }, [expenses, dateFilter, startDate, endDate, expenseCategoryFilter]);
+    const filteredPOs = useMemo(() => {
+        return purchaseOrders.filter(po => {
+            if (!filterByDateRange(po.timestamp)) return false;
+            if (poStatusFilter !== 'all' && po.status !== poStatusFilter) return false;
+            if (poPaymentFilter !== 'all') {
+                const payStatus = po.paymentStatus || 'Paid';
+                if (payStatus !== poPaymentFilter) return false;
+            }
+            return true;
+        });
+    }, [purchaseOrders, dateFilter, startDate, endDate, poStatusFilter, poPaymentFilter]);
+    const filteredAdjustments = useMemo(() => {
+        return adjustments.filter(a => {
+            if (!filterByDateRange(a.timestamp)) return false;
+            if (wastageFilter === 'wastage' && a.action !== 'remove') return false;
+            if (wastageFilter === 'adjustment' && a.action !== 'add') return false;
+            return true;
+        });
+    }, [adjustments, dateFilter, startDate, endDate, wastageFilter]);
 
     // Financial Metrics Calculation
     const totalSalesRevenue = useMemo(() => filteredSales.reduce((sum, s) => sum + (parseFloat(s.total) || 0), 0), [filteredSales]);
@@ -195,6 +238,41 @@ const Reports = () => {
         return dateFilter;
     };
 
+    const getActiveFiltersText = () => {
+        const filters = [];
+
+        // Cashier filter
+        if ((reportType === 'sales' || reportType === 'pnl') && cashierFilter !== 'all') {
+            filters.push(`Cashier: ${cashierFilter}`);
+        }
+        // Payment method filter
+        if ((reportType === 'sales' || reportType === 'pnl') && paymentMethodFilter !== 'all') {
+            filters.push(`Payment: ${paymentMethodFilter.toUpperCase()}`);
+        }
+        // Expense Category filter
+        if (reportType === 'expenses' && expenseCategoryFilter !== 'all') {
+            filters.push(`Category: ${expenseCategoryFilter}`);
+        }
+        // PO Status filter
+        if (reportType === 'po' && poStatusFilter !== 'all') {
+            filters.push(`Status: ${poStatusFilter}`);
+        }
+        // PO Payment filter
+        if (reportType === 'po' && poPaymentFilter !== 'all') {
+            filters.push(`Payment Status: ${poPaymentFilter}`);
+        }
+        // Stock Type filter
+        if (reportType === 'stock' && stockTypeFilter !== 'all') {
+            filters.push(`Stock Type: ${stockTypeFilter === 'finished' ? 'Finished Goods' : 'Raw Materials'}`);
+        }
+        // Wastage Filter
+        if (reportType === 'wastage' && wastageFilter !== 'all') {
+            filters.push(`Type: ${wastageFilter === 'wastage' ? 'Wastage Only' : 'Adjustments Only'}`);
+        }
+
+        return filters.length > 0 ? ` [${filters.join(' | ')}]` : '';
+    };
+
     // Report Export Methods (PDF & Excel)
     const exportPDF = () => {
         try {
@@ -229,7 +307,7 @@ const Reports = () => {
             doc.setFontSize(10);
             doc.setFont("helvetica", "normal");
             doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 48);
-            doc.text(`Timeframe: ${getDateFilterLabel()}`, 14, 53);
+            doc.text(`Timeframe: ${getDateFilterLabel()}${getActiveFiltersText()}`, 14, 53);
 
             let startY = 62;
 
@@ -239,7 +317,7 @@ const Reports = () => {
                 const rows = filteredSales.map(s => [
                     new Date(s.timestamp).toLocaleString(),
                     `#${new Date(s.timestamp).getTime().toString().slice(-6)}`,
-                    s.cashier || 'Admin',
+                    s.cashier || adminUsername,
                     (s.paymentMethod || 'Cash').toUpperCase(),
                     s.items?.length || 0,
                     `LKR ${(parseFloat(s.total) || 0).toFixed(2)}`
@@ -300,12 +378,13 @@ const Reports = () => {
                 doc.text(`TOTAL EXPENSES: LKR ${totalExpensesAmount.toFixed(2)}`, 14, finalY);
 
             } else if (reportType === 'po') {
-                const cols = ['Date', 'PO ID', 'Supplier', 'Status', 'Items', 'Total Cost (LKR)'];
+                const cols = ['Date', 'PO ID', 'Supplier', 'Status', 'Payment', 'Items', 'Total Cost (LKR)'];
                 const rows = filteredPOs.map(po => [
                     new Date(po.timestamp).toLocaleDateString(),
                     `#${po.id}`,
                     po.supplierName || 'Unknown',
                     po.status.toUpperCase(),
+                    (po.paymentStatus || 'Paid').toUpperCase(),
                     po.items?.map(it => `${it.name} (x${it.qty})`).join(', ') || '-',
                     `LKR ${(parseFloat(po.totalCost) || 0).toFixed(2)}`
                 ]);
@@ -327,7 +406,9 @@ const Reports = () => {
                 const cols = ['Item Name', 'Category', 'Stock Level', 'Unit Cost', 'Valuation (LKR)'];
                 const rows = [];
                 
-                const finishedGoods = products.filter(p => !p.isRawMaterial);
+                const finishedGoods = (stockTypeFilter === 'all' || stockTypeFilter === 'finished')
+                    ? products.filter(p => !p.isRawMaterial)
+                    : [];
                 if (finishedGoods.length > 0) {
                     rows.push([{ content: 'FINISHED GOODS (නිමි භාණ්ඩ)', colSpan: 5, styles: { fillColor: [219, 234, 254], fontStyle: 'bold' } }]);
                     finishedGoods.forEach(p => {
@@ -343,7 +424,9 @@ const Reports = () => {
                     });
                 }
 
-                const rawMaterials = products.filter(p => p.isRawMaterial);
+                const rawMaterials = (stockTypeFilter === 'all' || stockTypeFilter === 'raw')
+                    ? products.filter(p => p.isRawMaterial)
+                    : [];
                 if (rawMaterials.length > 0) {
                     rows.push([{ content: 'RAW MATERIALS (අමුද්‍රව්‍ය)', colSpan: 5, styles: { fillColor: [254, 243, 199], fontStyle: 'bold' } }]);
                     rawMaterials.forEach(p => {
@@ -412,7 +495,7 @@ const Reports = () => {
             if (reportType === 'sales') {
                 dataRows = filteredSales.map(s => ({
                     'Date & Time': new Date(s.timestamp).toLocaleString(),
-                    'Cashier': s.cashier || 'Admin',
+                    'Cashier': s.cashier || adminUsername,
                     'Payment Method': (s.paymentMethod || 'Cash').toUpperCase(),
                     'Items Count': s.items?.length || 0,
                     'Total Amount (LKR)': parseFloat(s.total) || 0
@@ -439,25 +522,30 @@ const Reports = () => {
                     'PO ID': po.id,
                     'Supplier': po.supplierName || 'Unknown',
                     'Status': po.status,
+                    'Payment Status': po.paymentStatus || 'Paid',
                     'Total Cost (LKR)': parseFloat(po.totalCost) || 0
                 }));
             } else if (reportType === 'stock') {
-                const fgs = products.filter(p => !p.isRawMaterial).map(p => ({
-                    'Item Name': p.name,
-                    'Type': 'Finished Good',
-                    'Stock Level': parseFloat(p.stock) || 0,
-                    'Unit': p.unit || 'units',
-                    'Unit Cost (LKR)': parseFloat(p.cost) || 0,
-                    'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
-                }));
-                const raws = products.filter(p => p.isRawMaterial).map(p => ({
-                    'Item Name': p.name,
-                    'Type': 'Raw Material',
-                    'Stock Level': parseFloat(p.stock) || 0,
-                    'Unit': p.unit || 'units',
-                    'Unit Cost (LKR)': parseFloat(p.cost) || 0,
-                    'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
-                }));
+                const fgs = (stockTypeFilter === 'all' || stockTypeFilter === 'finished')
+                    ? products.filter(p => !p.isRawMaterial).map(p => ({
+                        'Item Name': p.name,
+                        'Type': 'Finished Good',
+                        'Stock Level': parseFloat(p.stock) || 0,
+                        'Unit': p.unit || 'units',
+                        'Unit Cost (LKR)': parseFloat(p.cost) || 0,
+                        'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
+                    }))
+                    : [];
+                const raws = (stockTypeFilter === 'all' || stockTypeFilter === 'raw')
+                    ? products.filter(p => p.isRawMaterial).map(p => ({
+                        'Item Name': p.name,
+                        'Type': 'Raw Material',
+                        'Stock Level': parseFloat(p.stock) || 0,
+                        'Unit': p.unit || 'units',
+                        'Unit Cost (LKR)': parseFloat(p.cost) || 0,
+                        'Valuation (LKR)': (parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)
+                    }))
+                    : [];
                 dataRows = [...fgs, ...raws];
             } else if (reportType === 'wastage') {
                 dataRows = filteredAdjustments.map(a => ({
@@ -637,20 +725,117 @@ const Reports = () => {
                     </div>
                 )}
 
-                {(reportType === 'sales' || reportType === 'pnl') && cashierNames.length > 1 && (
-                    <div className="flex items-center gap-4 pt-3 border-t border-gray-100">
+                {(reportType === 'sales' || reportType === 'pnl') && (
+                    <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+                        {cashierNames.length > 1 && (
+                            <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold text-gray-500">Filter by Cashier:</span>
+                                <select
+                                    value={cashierFilter}
+                                    onChange={(e) => setCashierFilter(e.target.value)}
+                                    className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
+                                >
+                                    {cashierNames.map(name => (
+                                        <option key={name} value={name}>
+                                            {name === 'all' ? 'All Cashiers' : name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
                         <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-gray-500">Filter by Cashier:</span>
+                            <span className="text-xs font-bold text-gray-500">Payment Method:</span>
                             <select
-                                value={cashierFilter}
-                                onChange={(e) => setCashierFilter(e.target.value)}
+                                value={paymentMethodFilter}
+                                onChange={(e) => setPaymentMethodFilter(e.target.value)}
                                 className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
                             >
-                                {cashierNames.map(name => (
-                                    <option key={name} value={name}>
-                                        {name === 'all' ? 'All Cashiers' : name}
+                                <option value="all">All Methods</option>
+                                <option value="cash">Cash</option>
+                                <option value="card">Card</option>
+                                <option value="credit">Credit / Debtors</option>
+                            </select>
+                        </div>
+                    </div>
+                )}
+
+                {reportType === 'expenses' && (
+                    <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">Expense Category:</span>
+                            <select
+                                value={expenseCategoryFilter}
+                                onChange={(e) => setExpenseCategoryFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
+                            >
+                                {expenseCategories.map(cat => (
+                                    <option key={cat} value={cat}>
+                                        {cat === 'all' ? 'All Categories' : cat}
                                     </option>
                                 ))}
+                            </select>
+                        </div>
+                    </div>
+                )}
+
+                {reportType === 'stock' && (
+                    <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">Stock Type:</span>
+                            <select
+                                value={stockTypeFilter}
+                                onChange={(e) => setStockTypeFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
+                            >
+                                <option value="all">All Items</option>
+                                <option value="finished">Finished Goods</option>
+                                <option value="raw">Raw Materials</option>
+                            </select>
+                        </div>
+                    </div>
+                )}
+
+                {reportType === 'po' && (
+                    <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">{t('poStatus') || 'PO Status'}:</span>
+                            <select
+                                value={poStatusFilter}
+                                onChange={(e) => setPoStatusFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[140px]"
+                            >
+                                <option value="all">{t('allStatuses') || 'All Statuses'}</option>
+                                <option value="Pending">{t('pending') || 'Pending'}</option>
+                                <option value="Received">{t('received') || 'Received'}</option>
+                            </select>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">{t('paymentStatus') || 'Payment Status'}:</span>
+                            <select
+                                value={poPaymentFilter}
+                                onChange={(e) => setPoPaymentFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[140px]"
+                            >
+                                <option value="all">{t('allPayments') || 'All Payments'}</option>
+                                <option value="Paid">{t('paid') || 'Paid (Immediate)'}</option>
+                                <option value="Credit">{t('onCredit') || 'Credit (Outstanding)'}</option>
+                            </select>
+                        </div>
+                    </div>
+                )}
+
+                {reportType === 'wastage' && (
+                    <div className="flex flex-wrap items-center gap-6 pt-3 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-gray-500">Action Type:</span>
+                            <select
+                                value={wastageFilter}
+                                onChange={(e) => setWastageFilter(e.target.value)}
+                                className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none bg-white min-w-[160px]"
+                            >
+                                <option value="all">All Adjustments</option>
+                                <option value="wastage">Wastage Only (Removals)</option>
+                                <option value="adjustment">Adjustments Only (Additions)</option>
                             </select>
                         </div>
                     </div>
@@ -763,7 +948,7 @@ const Reports = () => {
             {/* Table Display */}
             <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="p-5 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
-                    <h3 className="font-bold text-gray-800 text-sm">Detailed Data Table</h3>
+                    <h3 className="font-bold text-gray-800 text-sm">Detailed Data Table<span className="text-blue-600 ml-2 font-medium">{getActiveFiltersText()}</span></h3>
                     <div className="flex items-center gap-2">
                         <button onClick={exportPDF} className="px-4 py-2 bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded-xl hover:bg-rose-100 transition-all text-xs flex items-center gap-1.5">
                             <Download size={14} /> PDF
@@ -809,6 +994,7 @@ const Reports = () => {
                                         <th className="p-4">PO ID</th>
                                         <th className="p-4">Supplier</th>
                                         <th className="p-4">Status</th>
+                                        <th className="p-4">Payment</th>
                                         <th className="p-4 text-right">Total Cost</th>
                                     </>
                                 )}
@@ -838,7 +1024,7 @@ const Reports = () => {
                                 <tr key={idx} className="hover:bg-gray-50/50">
                                     <td className="p-4">{new Date(s.timestamp).toLocaleString()}</td>
                                     <td className="p-4 font-mono font-bold">#{new Date(s.timestamp).getTime().toString().slice(-6)}</td>
-                                    <td className="p-4 font-semibold text-gray-600">{s.cashier || 'Admin'}</td>
+                                    <td className="p-4 font-semibold text-gray-600">{s.cashier || adminUsername}</td>
                                     <td className="p-4 uppercase">{s.paymentMethod || 'Cash'}</td>
                                     <td className="p-4">{s.items?.length || 0} items</td>
                                     <td className="p-4 text-right font-bold text-gray-900">Rs {(parseFloat(s.total) || 0).toFixed(2)}</td>
@@ -885,7 +1071,20 @@ const Reports = () => {
                                     <td className="p-4">{new Date(po.timestamp).toLocaleDateString()}</td>
                                     <td className="p-4 font-mono font-bold">#{po.id}</td>
                                     <td className="p-4 font-bold">{po.supplierName || 'Unknown'}</td>
-                                    <td className="p-4"><span className="px-2 py-1 bg-purple-100 text-purple-700 rounded-md font-bold text-[10px]">{po.status}</span></td>
+                                    <td className="p-4">
+                                        <span className={`px-2 py-1 rounded-md font-bold text-[10px] ${
+                                            po.status === 'Received' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                                        }`}>
+                                            {po.status}
+                                        </span>
+                                    </td>
+                                    <td className="p-4">
+                                        <span className={`px-2 py-1 rounded-md font-bold text-[10px] ${
+                                            (po.paymentStatus || 'Paid') === 'Paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                                        }`}>
+                                            {po.paymentStatus || 'Paid'}
+                                        </span>
+                                    </td>
                                     <td className="p-4 text-right font-bold text-gray-900">Rs {(parseFloat(po.totalCost) || 0).toFixed(2)}</td>
                                 </tr>
                             ))}
@@ -893,27 +1092,35 @@ const Reports = () => {
                             {reportType === 'stock' && (
                                 <>
                                     {/* Finished Goods Header */}
-                                    <tr className="bg-blue-50/30 font-bold"><td colSpan="5" className="p-3 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
-                                    {products.filter(p => !p.isRawMaterial).map((p, idx) => (
-                                        <tr key={`fg-${idx}`} className="hover:bg-gray-50/50">
-                                            <td className="p-4 pl-6 font-bold">{p.name}</td>
-                                            <td className="p-4">Finished Good</td>
-                                            <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
-                                            <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
-                                            <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
-                                        </tr>
-                                    ))}
+                                    {(stockTypeFilter === 'all' || stockTypeFilter === 'finished') && (
+                                        <>
+                                            <tr className="bg-blue-50/30 font-bold"><td colSpan="5" className="p-3 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
+                                            {products.filter(p => !p.isRawMaterial).map((p, idx) => (
+                                                <tr key={`fg-${idx}`} className="hover:bg-gray-50/50">
+                                                    <td className="p-4 pl-6 font-bold">{p.name}</td>
+                                                    <td className="p-4">Finished Good</td>
+                                                    <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
+                                                    <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                    <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                </tr>
+                                            ))}
+                                        </>
+                                    )}
                                     {/* Raw Materials Header */}
-                                    <tr className="bg-amber-50/30 font-bold"><td colSpan="5" className="p-3 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
-                                    {products.filter(p => p.isRawMaterial).map((p, idx) => (
-                                        <tr key={`raw-${idx}`} className="hover:bg-gray-50/50">
-                                            <td className="p-4 pl-6 font-bold">{p.name}</td>
-                                            <td className="p-4">Raw Material</td>
-                                            <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
-                                            <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
-                                            <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
-                                        </tr>
-                                    ))}
+                                    {(stockTypeFilter === 'all' || stockTypeFilter === 'raw') && (
+                                        <>
+                                            <tr className="bg-amber-50/30 font-bold"><td colSpan="5" className="p-3 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
+                                            {products.filter(p => p.isRawMaterial).map((p, idx) => (
+                                                <tr key={`raw-${idx}`} className="hover:bg-gray-50/50">
+                                                    <td className="p-4 pl-6 font-bold">{p.name}</td>
+                                                    <td className="p-4">Raw Material</td>
+                                                    <td className="p-4 font-mono">{p.stock} {p.unit || 'units'}</td>
+                                                    <td className="p-4 font-mono">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                    <td className="p-4 text-right font-bold text-indigo-600">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                </tr>
+                                            ))}
+                                        </>
+                                    )}
                                 </>
                             )}
 
@@ -970,7 +1177,7 @@ const Reports = () => {
                                         {reportType === 'wastage' && 'WASTAGE & ADJUSTMENTS REPORT'}
                                     </h2>
                                     <div className="flex justify-between text-gray-500 text-[11px] mt-1">
-                                        <span>Timeframe: <b>{getDateFilterLabel()}</b></span>
+                                        <span>Timeframe: <b>{getDateFilterLabel()}</b><span className="text-blue-600 font-bold ml-2">{getActiveFiltersText()}</span></span>
                                         <span>Generated: {new Date().toLocaleString()}</span>
                                     </div>
                                 </div>
@@ -1007,6 +1214,7 @@ const Reports = () => {
                                                     <th className="p-2">Date</th>
                                                     <th className="p-2">Supplier</th>
                                                     <th className="p-2">Status</th>
+                                                    <th className="p-2">Payment</th>
                                                     <th className="p-2 text-right">Total</th>
                                                 </>
                                             )}
@@ -1035,7 +1243,7 @@ const Reports = () => {
                                             <tr key={idx}>
                                                 <td className="p-2">{new Date(s.timestamp).toLocaleDateString()}</td>
                                                 <td className="p-2">#{new Date(s.timestamp).getTime().toString().slice(-6)}</td>
-                                                <td className="p-2">{s.cashier || 'Admin'}</td>
+                                                <td className="p-2">{s.cashier || adminUsername}</td>
                                                 <td className="p-2">{s.paymentMethod || 'Cash'}</td>
                                                 <td className="p-2 text-right font-bold">Rs {(parseFloat(s.total) || 0).toFixed(2)}</td>
                                             </tr>
@@ -1065,6 +1273,7 @@ const Reports = () => {
                                                 <td className="p-2">{new Date(po.timestamp).toLocaleDateString()}</td>
                                                 <td className="p-2">{po.supplierName || 'Unknown'}</td>
                                                 <td className="p-2"><span className="uppercase text-[9px] font-bold">{po.status}</span></td>
+                                                <td className="p-2"><span className="uppercase text-[9px] font-bold">{po.paymentStatus || 'Paid'}</span></td>
                                                 <td className="p-2 text-right font-bold">Rs {(parseFloat(po.totalCost) || 0).toFixed(2)}</td>
                                             </tr>
                                         ))}
@@ -1072,27 +1281,35 @@ const Reports = () => {
                                         {reportType === 'stock' && (
                                             <>
                                                 {/* Finished Goods Header */}
-                                                <tr className="bg-blue-50/50 font-bold"><td colSpan="5" className="p-2 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
-                                                {products.filter(p => !p.isRawMaterial).map((p, idx) => (
-                                                    <tr key={`preview-fg-${idx}`}>
-                                                        <td className="p-2 pl-4 font-bold">{p.name}</td>
-                                                        <td className="p-2">Finished Good</td>
-                                                        <td className="p-2">{p.stock} {p.unit || 'units'}</td>
-                                                        <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
-                                                        <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
-                                                    </tr>
-                                                ))}
+                                                {(stockTypeFilter === 'all' || stockTypeFilter === 'finished') && (
+                                                    <>
+                                                        <tr className="bg-blue-50/50 font-bold"><td colSpan="5" className="p-2 text-blue-800">Finished Goods (නිමි භාණ්ඩ)</td></tr>
+                                                        {products.filter(p => !p.isRawMaterial).map((p, idx) => (
+                                                            <tr key={`preview-fg-${idx}`}>
+                                                                <td className="p-2 pl-4 font-bold">{p.name}</td>
+                                                                <td className="p-2">Finished Good</td>
+                                                                <td className="p-2">{p.stock} {p.unit || 'units'}</td>
+                                                                <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                                <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </>
+                                                )}
                                                 {/* Raw Materials Header */}
-                                                <tr className="bg-amber-50/50 font-bold"><td colSpan="5" className="p-2 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
-                                                {products.filter(p => p.isRawMaterial).map((p, idx) => (
-                                                    <tr key={`preview-raw-${idx}`}>
-                                                        <td className="p-2 pl-4 font-bold">{p.name}</td>
-                                                        <td className="p-2">Raw Material</td>
-                                                        <td className="p-2">{p.stock} {p.unit || 'units'}</td>
-                                                        <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
-                                                        <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
-                                                    </tr>
-                                                ))}
+                                                {(stockTypeFilter === 'all' || stockTypeFilter === 'raw') && (
+                                                    <>
+                                                        <tr className="bg-amber-50/50 font-bold"><td colSpan="5" className="p-2 text-amber-800">Raw Materials (අමුද්‍රව්‍ය)</td></tr>
+                                                        {products.filter(p => p.isRawMaterial).map((p, idx) => (
+                                                            <tr key={`preview-raw-${idx}`}>
+                                                                <td className="p-2 pl-4 font-bold">{p.name}</td>
+                                                                <td className="p-2">Raw Material</td>
+                                                                <td className="p-2">{p.stock} {p.unit || 'units'}</td>
+                                                                <td className="p-2">Rs {(parseFloat(p.cost) || 0).toFixed(2)}</td>
+                                                                <td className="p-2 text-right font-bold">Rs {((parseFloat(p.stock) || 0) * (parseFloat(p.cost) || 0)).toFixed(2)}</td>
+                                                            </tr>
+                                                        ))}
+                                                    </>
+                                                )}
                                             </>
                                         )}
 

@@ -124,7 +124,7 @@ function createTables() {
             status TEXT DEFAULT 'completed',
             voidReason TEXT,
             cashier TEXT
-        );`
+        );
 
         CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY,
